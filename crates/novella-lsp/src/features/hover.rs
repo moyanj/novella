@@ -74,7 +74,9 @@ fn keyword_hint(text: &str) -> Option<String> {
         "static" => "成员修饰：静态（属于类型而非实例）",
         "weak" => "成员修饰：弱引用（不参与引用计数）",
         "extern" => "外部函数声明：调用点必须在 `unsafe` 内",
-        "unsafe" => "不安全上下文：解引用、指针运算、指针转换须在此块内",
+        "unsafe" => {
+            "`unsafe func` 声明调用契约；调用、解引用、指针运算和转换须在显式 `unsafe { }` 块内，函数体不自动放开"
+        }
         "async" => "异步函数 / lambda：体内可用 `await`",
         "await" => "等待异步结果，仅允许出现在 `async` 上下文",
         "yield" => "产出值（生成器语义尚未实现）",

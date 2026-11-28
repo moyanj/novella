@@ -1,4 +1,4 @@
 // 默认环境：这里的绑定可直接由用户模块使用，用户局部声明优先。
-from "string" import String;
-from "io" import print, println;
-type string = String;
+// 同时公开重导出，显式导入 std:site 或经其他模块转发时保持同一套入口。
+pub from "string" import String, String as string;
+pub from "io" import print, println;

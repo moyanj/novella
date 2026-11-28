@@ -156,7 +156,8 @@ AST 根：`Program { items: Vec<Item>, span }`。
 
 #### 条件编译指令（2026-11-15）
 
-`@cfg(predicate)` 可修饰函数、class/struct/trait、字段、方法及顶层指令块。
+`@cfg(predicate)` 可修饰函数、class/struct/trait、字段、方法、顶层 `let`/`const` 声明及顶层指令块。
+顶层多绑定声明的属性作用于整条声明；局部变量和 `for` 初始化声明不接收属性。
 多个 cfg 按 and 合并；false 的节点在导入扫描、声明收集前剔除，不参与名称和类型检查，
 但词法/语法错误仍报告。已处理的 cfg 不继续交给 HIR。独立 `@cfg(...);` 无修饰目标，报错。
 
@@ -469,16 +470,16 @@ AST：`StructItem { directives, name, type_parameters, heritage, members: Vec<Cl
 ### 4.8 函数
 
 ```
-functionDeclaration: directive* Pub? Async? Func identifier typeParameters?
+functionDeclaration: directive* Pub? (Async Unsafe? | Unsafe Async?)? Func identifier typeParameters?
     '(' parameterList? ')' typeAnnotation? ReturnArrow? typeExpression? block;
-externFunctionDeclaration: directive* Pub? Extern Func identifier typeParameters?
+externFunctionDeclaration: directive* Pub? Extern Unsafe? Func identifier typeParameters?
     '(' parameterList? ')' typeAnnotation? ReturnArrow? typeExpression? SemiColon;
 parameterList: parameter (',' parameter)*;
 parameter: identifier typeAnnotation? (Assign expression)?;    // 形参默认值
 ```
 
-AST：`FunctionItem { directives, name, r#type, block, scope, is_extern, is_async }`；
-`FunctionType { type_parameters, params, return_type }`；`Param { name, ty, default }`。
+AST：`FunctionItem { directives, name, r#type, block, scope, is_extern, is_async, is_unsafe }`；
+`FunctionType { type_parameters, params, return_type, is_unsafe }`；`Param { name, ty, default }`。
 
 - 返回类型注解 `: T` 与 `-> T` 两种写法等价；普通有体函数和方法省略注解时，根据自身可达的 `return` 推导返回类型，嵌套 lambda 的返回独立处理；
   - 无值 `return` 与可达落尾按 `void` 参与合一；没有返回值时推导为 `void`；
@@ -497,8 +498,10 @@ AST：`FunctionItem { directives, name, r#type, block, scope, is_extern, is_asyn
     （对齐 Rust `unsafe extern fn`；外部符号无法验证参数有效性）；
   - 调用约定由 `@extern("C")` 类指令承载（指令语义属后续期），默认 C ABI；
 - `async func` 为异步函数（`FunctionItem.is_async`）；
-- `unsafe fn` 本期不做；`FunctionItem.is_unsafe` 字段为预留项，待 `unsafe fn`
-  落地时一并加入（当前 AST 尚未含该字段）。
+- `pub unsafe func read(p: int*) -> int { unsafe { return *p; } }` 声明由调用方承担的安全契约；方法同样支持，`static unsafe` 与 `unsafe static` 均可。函数体仍必须显式书写 `unsafe { }`，声明本身不打开不安全上下文；
+- 函数类型 `unsafe func (int*) -> int` 保留调用契约；安全函数可赋给同签名的不安全函数类型，反向不允许，嵌套参数和返回值中的安全标记严格保留。类型别名、泛型替换、导入重导出及方法取值不得消除标记；`extern` 取值也具有不安全函数类型；
+- 直接调用、回调、动态派发与协议隐式调用均检查安全契约，块外调用报 `NVL3004`。下标、运算符、迭代器、`with`、`__str` 和构造调用遵守同一规则；覆写或 trait 实现不可将安全方法变为不安全方法，但不安全协议允许安全实现；
+- `main` 和自动执行的 `__destroy` 不能声明为 `unsafe`，其函数体可使用显式不安全块。所有规则与目标平台无关，不改变函数 ABI。
 
 #### 4.8.1 程序入口 `main`（已确认）
 
@@ -766,8 +769,7 @@ unsafe {
   的中间态）、指针算术（`±`/`++`/`--`/`+=`/`-=`）、指针互转与指针↔整数转换；
 - 取址 `&x`（左值即可）、判空 `p==null`、指针比较 `p==q`、纯数值 `as`
   均为安全操作，unsafe 外可用；
-- `unsafe { }` 可嵌套；块内允许普通语句；本期不提供 `unsafe fn` 与
-  `unsafe` 表达式形态；
+- `unsafe { }` 可嵌套；块内允许普通语句，也是函数体内唯一打开不安全操作的入口；`unsafe func` 仅声明调用契约（§4.8），不提供 `unsafe` 表达式形态；
 - 悬垂指针 / 越界 / NULL 解引用：unsafe 语义下不做静态证明（未定义行为），
   生命周期检查归属后续引用系统；
 - **唯一例外**：struct 方法内的 `this` 是编译器注入的可信指针，`this.x`

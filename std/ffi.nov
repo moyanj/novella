@@ -1,2 +1,12 @@
+// 标准库全部外部声明的唯一入口；extern 调用隐含 unsafe 契约。
+// 模块归入 alloc 层以便 String 在 @no_std + managed 下复用运行时入口；
+// 平台服务另用 @cfg 限定可用目标，声明本身不产生链接依赖。
+
+// 托管运行时统一对接宿主或裸机平台的分配器与终止入口。
 pub extern func novella_rt_malloc(size: usize) -> void*;
 pub extern func novella_rt_free(data: void*);
+pub extern func novella_rt_abort();
+
+// Linux 宿主的 POSIX 字节输出接口；裸机不声明此符号。
+@cfg(target_os = "linux")
+pub extern func write(fd: i32, bytes: u8*, len: usize) -> isize;

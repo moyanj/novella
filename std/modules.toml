@@ -5,16 +5,18 @@
 #                @no_alloc（隐含 @no_std）下禁止
 # tier = "std"   需要宿主 libc / OS；@no_std / @no_alloc 下禁止导入
 #
-# requires-float 表示模块声明了浮点类型或运算，裸机等无浮点目标不能导入。
+# requires-float = true 会限制整个模块；仅部分接口使用浮点时应在声明上使用 @cfg(target_has_float)。
 
 [module.math]
 tier = "core"
-requires-float = true
 
 [module.mem]
 tier = "core"
 
 [module.bits]
+tier = "core"
+
+[module.algorithm]
 tier = "core"
 
 [module.ffi]

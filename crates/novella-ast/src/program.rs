@@ -175,6 +175,8 @@ pub struct FieldMember {
 /// 独立于 [`FunctionItem`]，以表达方法专有的访问修饰符与静态标记。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Spanned)]
 pub struct MethodMember {
+    /// 调用方承担安全契约；不会放开方法体中的裸指针操作。
+    pub is_unsafe: bool,
     /// 方法标识符位置（不覆盖参数列表与函数体）。
     pub name_span: Span,
     /// 方法编译器指令列表（对应文法 `methodDeclaration` 的 `directive*`）
@@ -253,6 +255,8 @@ pub struct FunctionItem {
     /// （`Statement` 枚举整体尺寸较大，直接内嵌会让 `Item::Function` 变体膨胀）。
     pub block: Option<Box<Statement>>,
     pub scope: Option<Scope>,
+    /// 显式 unsafe 声明；extern 另有隐含的不安全调用契约。
+    pub is_unsafe: bool,
     pub is_extern: bool,
     pub is_async: bool,
     /// 名字标识符的区间（跳转 / 高亮用；`span` 覆盖整条声明，含函数体）

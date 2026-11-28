@@ -363,6 +363,10 @@ fn build_method_sig(
             ));
         }
     }
+    // ARC 析构自动发生，没有可承担调用契约的显式调用点。
+    if method_name == "__destroy" && method.is_unsafe {
+        sema.unsafe_error(module, method.name_span, "自动析构方法不能声明为 unsafe");
+    }
     let special_ret = match method_name {
         "__init" | "__destroy" | "__enter" | "__exit" => Some(Ty::Void),
         "__str" => Some(sema.string_type().unwrap_or(Ty::Error)),
@@ -408,6 +412,7 @@ fn build_method_sig(
                 .map(|p| crate::ty::param_key(module, p))
                 .collect(),
             is_async: false,
+            is_unsafe: method.is_unsafe,
             is_extern: false,
             // 公开投影略去首个 self，并置接收者标记。
             is_method: !method.modifiers.is_static,
@@ -447,6 +452,7 @@ fn build_function_sig(
             type_param_count: 0,
             type_params: vec![],
             is_async: false,
+            is_unsafe: false,
             is_extern: false,
             is_method: false,
         },
@@ -460,6 +466,7 @@ fn build_function_sig(
     {
         sig.ret = Ty::Unknown;
     }
+    sig.is_unsafe = function.is_unsafe || function.is_extern;
     sig.is_extern = function.is_extern;
     // 回填名义键（`resolve_function_type` 不知道函数名，此处补上）
     sig.module = module;

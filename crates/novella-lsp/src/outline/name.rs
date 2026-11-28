@@ -49,6 +49,7 @@ pub(crate) fn is_ident_char(ch: char) -> bool {
 pub(crate) fn signature_text(
     params: Option<&[Param]>,
     return_type: Option<&TypeExpr>,
+    is_unsafe: bool,
 ) -> Option<String> {
     let params = params?;
     let params = params
@@ -59,8 +60,9 @@ pub(crate) fn signature_text(
         })
         .collect::<Vec<_>>()
         .join(", ");
+    let prefix = if is_unsafe { "unsafe " } else { "" };
     match return_type {
-        Some(ty) => Some(format!("({params}) -> {}", type_expr_text(ty))),
-        None => Some(format!("({params})")),
+        Some(ty) => Some(format!("{prefix}({params}) -> {}", type_expr_text(ty))),
+        None => Some(format!("{prefix}({params})")),
     }
 }

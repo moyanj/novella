@@ -135,6 +135,7 @@ impl Walker<'_> {
                 .r#type
                 .as_ref()
                 .and_then(|ty| ty.return_type.as_deref()),
+            function.is_unsafe || function.is_extern,
         );
         let index = self.push(
             &function.name,

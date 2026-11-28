@@ -2,20 +2,17 @@
 // 编码由 `String.writeUtf8` 完成（`data` 是 `pri` 字段，只有定义模块能直接读），
 // 本模块只负责缓冲区与 `write` 系统调用。
 //
-// io 属于系统层模块，依赖宿主 libc 的 `write` / `abort` 与 runtime 分配器，
-// 裸机目标不提供本模块（见 docs/stdlib-design.md §2.9）。
+// io 属于系统层模块，依赖宿主 libc 的 `write` 与 runtime 分配器、终止入口；
+// 全部外部声明由 ffi 按目标提供，裸机目标不提供本模块。
 from "string" import String;
-from "ffi" import novella_rt_malloc,novella_rt_free;
-
-extern func write(fd: i32, bytes: u8*, len: usize) -> isize;
-extern func abort();
+from "ffi" import novella_rt_malloc, novella_rt_free, novella_rt_abort, write;
 
 // 1 号文件描述符是 POSIX 约定的标准输出。
 const STDOUT_FD: i32 = 1;
 // LF 换行字节。
 const NEWLINE: u8 = 10;
 
-// 写出全部字节；不追加换行，也不显式 flush（与 glibc 的 stdout 缓冲行为一致）。
+// 写出全部字节，不追加换行；直接使用 write，不经过 libc 的 FILE 缓冲。
 pub func print(message: String) {
     writeText(message, false);
 }
@@ -33,20 +30,36 @@ pri func writeText(message: String, newline: boolean) {
     }
     // 上界见 `String.writeUtf8`：每码元至多 3 字节，代理对两码元合成 4 字节，
     // 再加换行仍有 4 字节余量。
+    let limit: usize = (-1 as isize) as usize;
+    if (message.length() > (limit - 4) / 3) {
+        unsafe { novella_rt_abort(); }
+        return;
+    }
     let capacity = message.length() * 3 + 4;
     let buffer: u8* = null;
     unsafe { buffer = novella_rt_malloc(capacity) as u8*; }
     if (buffer == null) {
-        unsafe { abort(); }
+        unsafe { novella_rt_abort(); }
         return;
     }
-    let used = message.writeUtf8(buffer);
+    let used: usize = 0;
+    unsafe { used = message.writeUtf8(buffer); }
     if (newline) {
         unsafe { buffer[used] = NEWLINE; }
         used += 1;
     }
     unsafe {
-        write(STDOUT_FD, buffer, used);
+        let written: usize = 0;
+        while (written < used) {
+            let count = write(STDOUT_FD, &buffer[written], used - written);
+            // 短写继续；错误或零进展必须终止，不能静默丢弃尾部或无限循环。
+            if (count <= 0) {
+                novella_rt_free(buffer);
+                novella_rt_abort();
+                return;
+            }
+            written += count as usize;
+        }
         novella_rt_free(buffer);
     }
 }

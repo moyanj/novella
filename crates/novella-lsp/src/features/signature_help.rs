@@ -28,7 +28,10 @@ pub fn signature_help(doc: &SourceDoc, outline: &Outline, offset: usize) -> Opti
             )
     })?;
     let detail = symbol.detail.as_deref()?;
-    let label = format!("{callee}{detail}");
+    let label = match detail.strip_prefix("unsafe ") {
+        Some(signature) => format!("unsafe {callee}{signature}"),
+        None => format!("{callee}{detail}"),
+    };
     let parameters = split_params(detail);
 
     // 光标落在第几个实参：数第一个实参起点到光标之间的顶层逗号。
@@ -476,4 +479,34 @@ pub(crate) fn split_top_level(text: &str) -> Vec<String> {
         parts.push(current);
     }
     parts
+}
+
+#[cfg(test)]
+mod unsafe_tests {
+    use super::*;
+
+    #[test]
+    fn unsafe_contracts_are_visible_in_outline_and_signature_help() {
+        let source = "unsafe func danger(callback: unsafe func (int) -> int) -> int { return 1; }\nextern func foreign() -> int;\nfunc test() { danger(double); foreign(); }\nfunc double(value: int) -> int { return value * 2; }";
+        let document = SourceDoc::new(source.into(), None);
+        assert!(document.syntax_diagnostics().is_empty());
+        for (name, label) in [
+            (
+                "danger",
+                "unsafe danger(callback: unsafe func(int) -> int) -> int",
+            ),
+            ("foreign", "unsafe foreign() -> int"),
+        ] {
+            let symbol = document
+                .outline
+                .symbols
+                .iter()
+                .find(|symbol| symbol.name == name)
+                .unwrap();
+            assert!(symbol.detail.as_ref().unwrap().starts_with("unsafe "));
+            let offset = source.rfind(&format!("{name}(")).unwrap() + name.len() + 1;
+            let help = signature_help(&document, &document.outline, offset).unwrap();
+            assert_eq!(help.signatures[0].label, label);
+        }
+    }
 }

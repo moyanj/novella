@@ -68,6 +68,13 @@ pub(super) fn protocol_method(
     Some((hit, sig))
 }
 
+/// 显式和隐式调用共享调用方安全契约，不改变函数体的 unsafe 作用域。
+pub(crate) fn require_safe_call(sema: &mut Sema, ctx: &BodyCtx, sig: &FunctionSig, span: Span) {
+    if sig.is_unsafe {
+        require_unsafe(sema, ctx, span, "调用 unsafe 函数");
+    }
+}
+
 /// String 历来接受任意整数下标；普通用户协议按声明的形参类型传参。
 fn check_protocol_index_argument(
     sema: &mut Sema,
@@ -117,6 +124,7 @@ fn index_setter(
         return None;
     };
     hit.check_visible(sema, ctx, name, span);
+    require_safe_call(sema, ctx, &sig, span);
     Some(sig)
 }
 
@@ -188,6 +196,7 @@ pub(crate) fn check_index_on(
             && let Some(param) = sig.params.get(1)
         {
             hit.check_visible(sema, ctx, name, span);
+            require_safe_call(sema, ctx, &sig, span);
             check_protocol_index_argument(sema, ctx, &target_ty, param, index);
             ctx.record_possible_exception();
             return sig.ret.clone();
@@ -477,8 +486,8 @@ pub(crate) fn check_call_against_sig(
         );
     }
     // E7：extern 调用必须在 unsafe 内
-    if sig.is_extern {
-        require_unsafe(sema, ctx, span, "调用 extern 函数");
+    if sig.is_unsafe {
+        require_unsafe(sema, ctx, span, "调用 unsafe 函数");
     }
     // 实例接收者由成员访问绑定，不属于调用点显式实参。
     let offset = usize::from(sig.is_method && sig.params.first().is_some_and(|p| p.name == "self"));

@@ -491,6 +491,8 @@ pub(crate) fn check_cast(
     }
     // 数值互转（含 int→float）本身安全；null 可显式转任意可空类型
     let ok = if ty_eq(&source, &target)
+        || matches!((&source, &target), (Ty::Function(_), Ty::Function(_)))
+            && sema.is_assignable(&target, &source)
         || (source.is_numeric() && target.is_numeric())
         || (matches!(source, Ty::Null) && target.is_nullable())
     {

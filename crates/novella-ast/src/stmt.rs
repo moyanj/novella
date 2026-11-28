@@ -2,7 +2,12 @@ use serde::{Deserialize, Serialize};
 
 use novella_core::Span;
 
-use crate::{Spanned, expr::Expression, program::Scope, types::TypeExpr};
+use crate::{
+    Spanned,
+    expr::Expression,
+    program::{CompilerDirective, Scope},
+    types::TypeExpr,
+};
 
 /// 语句块（对应文法的 `statementList`，即 `{ stmt* }`）
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Spanned)]
@@ -49,6 +54,8 @@ pub enum BindingPattern {
 /// `r#type` 一律自动填充为 `VariableType::Let`（见 [`ForInit`]）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Spanned)]
 pub struct VariableStmt {
+    /// 顶层单绑定声明的编译器指令；局部声明和列表中的单项为空。
+    pub directives: Vec<CompilerDirective>,
     /// 变量绑定模式（单个标识符或元组解构）
     pub pattern: BindingPattern,
     pub ty: Option<TypeExpr>,
@@ -225,6 +232,8 @@ pub enum Statement {
     /// 多条声明属于同一作用域，按序求值；拆成独立节点而非包一层 `Block`，
     /// 避免引入不存在的嵌套作用域（审计 C-06）。
     VariableList {
+        /// 修饰整条顶层声明的编译器指令；列表中的各绑定不重复保存。
+        directives: Vec<CompilerDirective>,
         /// 声明列表（至少两条；单条声明走 [`Statement::Variable`]）
         declarations: Vec<VariableStmt>,
         /// 整条声明语句覆盖的源码区间

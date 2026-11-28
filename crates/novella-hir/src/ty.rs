@@ -181,6 +181,8 @@ pub struct FunctionSignature {
     /// `async` 标记（`await` 的降级策略确定前，codegen 应拒绝生成）
     pub is_async: bool,
     /// `extern` 标记（只有声明、没有函数体）
+    /// 调用安全契约由 sema 校验并保留；不改变目标 ABI。
+    pub is_unsafe: bool,
     pub is_extern: bool,
     /// 是否带隐式接收者（实例方法）
     ///
@@ -190,7 +192,7 @@ pub struct FunctionSignature {
 }
 
 impl HirType {
-    /// 比较值类型：函数实体名、外部链接属性不属于函数值的签名。
+    /// 比较值的后端表示：实体名、链接属性与已由 sema 校验的调用契约不改变函数载荷。
     pub fn same_value_type(&self, other: &Self) -> bool {
         let same_list = |a: &[Self], b: &[Self]| {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same_value_type(b))
@@ -376,6 +378,7 @@ impl FunctionSignature {
             ret,
             type_param_count: view.type_param_count,
             is_async: view.is_async,
+            is_unsafe: view.is_unsafe,
             is_extern: view.is_extern,
             receiver: view.receiver,
         })

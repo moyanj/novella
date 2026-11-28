@@ -106,6 +106,7 @@ fn protocol_method_return(
         )
     };
     hit.check_visible(sema, ctx, name, span);
+    crate::typecheck::call::require_safe_call(sema, ctx, &method.sig, span);
     ctx.record_possible_exception();
     result
 }

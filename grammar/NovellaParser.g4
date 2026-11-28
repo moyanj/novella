@@ -39,6 +39,7 @@ sourceElement:
 	| structDeclaration
 	| functionDeclaration
 	| externFunctionDeclaration
+	| attributedVariableStatement
 	| directiveStatement
 	| statement;
 
@@ -148,7 +149,7 @@ typeArgumentList: typeExpression (',' typeExpression)*;
 arrowFunctionType: typeParameters? functionTypeParameters ReturnArrow typeExpression;
 
 // `func` 函数类型可使用匿名类型或具名参数（与 arrowFunctionType 共用 FunctionType 节点）。
-functionType: Func typeParameters? functionTypeParameters ReturnArrow typeExpression;
+functionType: Unsafe? Func typeParameters? functionTypeParameters ReturnArrow typeExpression;
 
 functionTypeParameters: '(' (typeList ','? | parameterList)? ')';
 
@@ -210,7 +211,7 @@ fieldDeclaration:
 //（解析结果统一落在 `MethodMember.return_type` 一个字段上）；
 // `(block | SemiColon)` 对应 `MethodMember.block` 的 `Some` / `None`。
 methodDeclaration:
-	directive* accessModifier? Static? Func identifier typeParameters? '(' parameterList? ')'
+	directive* accessModifier? (Static Unsafe? | Unsafe Static?)? Func identifier typeParameters? '(' parameterList? ')'
 		typeAnnotation? ReturnArrow? typeExpression? (
 		block
 		| SemiColon
@@ -224,7 +225,7 @@ accessModifier: Pub | Pri | Pkg;
 // is_extern / is_async）。
 // `Async?` 对应 `FunctionItem.is_async`（此前的 `asyncStatement` 已并入本节点）。
 functionDeclaration:
-	directive* (Pub | Pri | Pkg)? Async? Func identifier typeParameters? '(' parameterList? ')' typeAnnotation?
+	directive* (Pub | Pri | Pkg)? (Async Unsafe? | Unsafe Async?)? Func identifier typeParameters? '(' parameterList? ')' typeAnnotation?
 		ReturnArrow? typeExpression? block;
 
 parameterList: parameter (',' parameter)*;
@@ -237,7 +238,7 @@ parameter: identifier typeAnnotation? (Assign expression)?;
 //「`extern` 后不应有可见性修饰符」。编译器指令（如 `@link("c")`）保留在
 // `FunctionItem.directives`，语义由语义分析解释。
 externFunctionDeclaration:
-	directive* (Pub | Pri | Pkg)? Extern Func identifier typeParameters? '(' parameterList? ')' typeAnnotation? ReturnArrow?
+	directive* (Pub | Pri | Pkg)? Extern Unsafe? Func identifier typeParameters? '(' parameterList? ')' typeAnnotation? ReturnArrow?
 		typeExpression? SemiColon;
 
 // ====================== 语句 ======================
@@ -267,6 +268,9 @@ emptyStatement: SemiColon;
 // 变量声明语句（对应 `VariableStmt`：pattern / ty / value / scope / r#type）。
 // 单绑定产出 `Statement::Variable`；多绑定产出 `Statement::VariableList`
 //（同一作用域按序求值，不包 Block）
+// 仅顶层变量声明可带指令；块内和 for 初始化声明不接收属性。
+attributedVariableStatement: directive+ variableStatement;
+
 variableStatement: (Pub | Pri | Pkg)? (Const | Let) variableDeclarationList SemiColon;
 
 variableDeclarationList: variableDeclaration (',' variableDeclaration)*;

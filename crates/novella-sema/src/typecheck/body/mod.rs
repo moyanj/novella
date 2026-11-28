@@ -358,6 +358,14 @@ fn check_stmt_inner(sema: &mut Sema, ctx: &mut BodyCtx, stmt: &Statement) {
                         crate::typecheck::member::lookup_typed_member_chain(sema, &key, name, false)
                     {
                         hit.check_visible(sema, ctx, name, with_stmt.expr.span());
+                        if let crate::typecheck::member::MemberInfo::Method(method) = &hit.info {
+                            crate::typecheck::call::require_safe_call(
+                                sema,
+                                ctx,
+                                &method.sig,
+                                with_stmt.expr.span(),
+                            );
+                        }
                     }
                 }
             }

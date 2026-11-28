@@ -1,10 +1,5 @@
-// UTF-16 字符串。系统边界为分配、释放、终止与 C11 固定 ABI 浮点格式化。
-// 浮点格式化依赖 libc 的 strfromd；无浮点目标（裸机）整体裁掉这三个成员。
-@cfg(target_has_float)
-extern func strfromd(buffer: u8*, size: usize, format: u8*, value: f64) -> i32;
-extern func novella_rt_malloc(size: usize) -> void*;
-extern func novella_rt_free(data: void*);
-extern func novella_rt_abort();
+// UTF-16 字符串。系统边界仅为托管运行时的分配、释放与终止。
+from "ffi" import novella_rt_malloc, novella_rt_free, novella_rt_abort;
 
 pub class String {
     pri data: u16*;
@@ -68,50 +63,244 @@ pub class String {
         return String.formatFloat(value, false);
     }
 
+    // 小端九位十进制块乘以 2 或 5；调用方保证数组容量足够。
+    @cfg(target_has_float)
+    pri static unsafe func floatMultiply(blocks: u64*, used: usize, factor: u64) -> usize {
+        unsafe {
+            let carry: u64 = 0;
+            let index: usize = 0;
+            while (index < used) {
+                let product = blocks[index] * factor + carry;
+                blocks[index] = product % 1000000000;
+                carry = product / 1000000000;
+                index += 1;
+            }
+            if (carry != 0) {
+                blocks[used] = carry;
+                return used + 1;
+            }
+            return used;
+        }
+    }
+
+    // 从精确整数中取十进制位；位置从最低位的零开始。
+    @cfg(target_has_float)
+    pri static unsafe func floatDigit(blocks: u64*, position: usize) -> u64 {
+        let divisor: u64 = 1;
+        let index: usize = 0;
+        while (index < position % 9) {
+            divisor *= 10;
+            index += 1;
+        }
+        unsafe { return (blocks[position / 9] / divisor) % 10; }
+    }
+
     @cfg(target_has_float)
     pri static func formatFloat(value: f64, single: boolean) -> String {
         unsafe {
-            let format = novella_rt_malloc(6) as u8*;
-            let buffer = novella_rt_malloc(64) as u8*;
-            if (format == null or buffer == null) {
-                novella_rt_free(format);
-                novella_rt_free(buffer);
-                novella_rt_abort();
-                return null;
+            // 只重解释存储位，不经浮点缩放，保留负零和非有限数的符号。
+            let bits = *(&value as u64*);
+            let negative = (bits >> 63) != 0;
+            let encodedExponent = ((bits >> 52) & 2047) as i32;
+            let mantissa = bits & 0x000fffffffffffff;
+            if (encodedExponent == 2047) {
+                if (mantissa != 0) {
+                    if (negative) { return "-nan"; }
+                    return "nan";
+                }
+                if (negative) { return "-inf"; }
+                return "inf";
             }
-            format[0] = 37;
-            format[1] = 46;
-            if (single) {
-                format[2] = 57;
-                format[3] = 103;
-                format[4] = 0;
-            } else {
-                format[2] = 49;
-                format[3] = 55;
-                format[4] = 103;
-                format[5] = 0;
+            if (encodedExponent == 0 and mantissa == 0) {
+                if (negative) { return "-0"; }
+                return "0";
             }
-            let count = strfromd(buffer, 64, format, value);
-            novella_rt_free(format);
-            if (count < 0 or count >= 64) {
-                novella_rt_free(buffer);
-                novella_rt_abort();
-                return null;
+
+            let binaryExponent: i32 = -1074;
+            if (encodedExponent != 0) {
+                mantissa += 0x0010000000000000;
+                binaryExponent = encodedExponent - 1075;
             }
-            let result = new String();
-            result.len = count as usize;
-            result.data = novella_rt_malloc(result.len * 2) as u16*;
-            if (result.data == null) {
-                novella_rt_free(buffer);
-                novella_rt_abort();
-                return null;
+            // 约去二进制分母，减少精确十进制展开所需的乘法。
+            while (binaryExponent < 0 and mantissa % 2 == 0) {
+                mantissa /= 2;
+                binaryExponent += 1;
             }
+
+            // 86 个块可容纳 (2^53 - 1) * 5^1074，不产生临时堆分配。
+            let blocks: u64[86] = [
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0
+            ];
+            blocks[0] = mantissa % 1000000000;
+            let used: usize = 1;
+            mantissa /= 1000000000;
+            if (mantissa != 0) {
+                blocks[1] = mantissa;
+                used = 2;
+            }
+            let scale: i32 = 0;
+            let factor: u64 = 2;
+            let multiplications = binaryExponent;
+            if (binaryExponent < 0) {
+                scale = -binaryExponent;
+                multiplications = scale;
+                factor = 5;
+            }
+            let step: i32 = 0;
+            while (step < multiplications) {
+                used = String.floatMultiply(&blocks[0], used, factor);
+                step += 1;
+            }
+
+            // 数值等于精确整数乘 10 的负 scale 次方；据此直接确定指数。
+            let totalDigits = (used - 1) * 9;
+            let leading = blocks[used - 1];
+            while (leading != 0) {
+                totalDigits += 1;
+                leading /= 10;
+            }
+            let exponent = (totalDigits as i32) - scale - 1;
+            let precision: usize = 17;
+            if (single) { precision = 9; }
+            let kept = precision;
+            if (totalDigits < kept) { kept = totalDigits; }
+            let significant: u64 = 0;
             let index: usize = 0;
-            while (index < result.len) {
-                result.data[index] = buffer[index] as u16;
+            while (index < kept) {
+                significant = significant * 10 + String.floatDigit(&blocks[0], totalDigits - index - 1);
                 index += 1;
             }
-            novella_rt_free(buffer);
+            if (totalDigits > precision) {
+                let guardPosition = totalDigits - precision - 1;
+                let guard = String.floatDigit(&blocks[0], guardPosition);
+                let divisor: u64 = 1;
+                index = 0;
+                while (index < guardPosition % 9) {
+                    divisor *= 10;
+                    index += 1;
+                }
+                let sticky = blocks[guardPosition / 9] % divisor != 0;
+                index = 0;
+                while (index < guardPosition / 9) {
+                    if (blocks[index] != 0) { sticky = true; }
+                    index += 1;
+                }
+                // 保护位为 5 且后续全零时，只向偶数的末位舍入。
+                if (guard > 5 or (guard == 5 and (sticky or significant % 2 != 0))) {
+                    significant += 1;
+                    let limit: u64 = 1;
+                    index = 0;
+                    while (index < precision) {
+                        limit *= 10;
+                        index += 1;
+                    }
+                    if (significant == limit) {
+                        significant /= 10;
+                        exponent += 1;
+                    }
+                }
+            }
+            // g 格式省略小数尾零；整数部分需要的零在布局阶段补出。
+            while (kept > 1 and significant % 10 == 0) {
+                significant /= 10;
+                kept -= 1;
+            }
+            let digits: u16[17] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            index = kept;
+            while (index > 0) {
+                index -= 1;
+                digits[index] = ((significant % 10) as u16) + 48;
+                significant /= 10;
+            }
+
+            // 舍入后再选择记法，涵盖 9.999… 向下一十进制阶跃的情况。
+            let scientific = exponent < -4 or exponent >= (precision as i32);
+            let point = exponent + 1;
+            let exponentMagnitude = exponent;
+            if (exponentMagnitude < 0) { exponentMagnitude = -exponentMagnitude; }
+            let count = kept;
+            if (scientific) {
+                count += 4;
+                if (kept > 1) { count += 1; }
+                if (exponentMagnitude >= 100) { count += 1; }
+            } else if (point <= 0) {
+                count += 2 + ((-point) as usize);
+            } else if ((point as usize) >= kept) {
+                count = point as usize;
+            } else {
+                count += 1;
+            }
+            if (negative) { count += 1; }
+            let result = new String();
+            result.len = count;
+            result.data = novella_rt_malloc(count * 2) as u16*;
+            if (result.data == null) { novella_rt_abort(); return null; }
+            let out: usize = 0;
+            if (negative) {
+                result.data[out] = 45;
+                out += 1;
+            }
+            if (scientific) {
+                result.data[out] = digits[0];
+                out += 1;
+                if (kept > 1) {
+                    result.data[out] = 46;
+                    out += 1;
+                }
+                index = 1;
+                while (index < kept) {
+                    result.data[out] = digits[index];
+                    out += 1;
+                    index += 1;
+                }
+                result.data[out] = 101;
+                result.data[out + 1] = 43;
+                if (exponent < 0) { result.data[out + 1] = 45; }
+                out += 2;
+                let divisor: i32 = 10;
+                if (exponentMagnitude >= 100) { divisor = 100; }
+                while (divisor != 0) {
+                    result.data[out] = ((exponentMagnitude / divisor) as u16) + 48;
+                    exponentMagnitude %= divisor;
+                    divisor /= 10;
+                    out += 1;
+                }
+            } else {
+                if (point <= 0) {
+                    result.data[out] = 48;
+                    result.data[out + 1] = 46;
+                    out += 2;
+                    let zeroes = -point;
+                    while (zeroes > 0) {
+                        result.data[out] = 48;
+                        out += 1;
+                        zeroes -= 1;
+                    }
+                }
+                index = 0;
+                while (index < kept) {
+                    if (point > 0 and index == (point as usize)) {
+                        result.data[out] = 46;
+                        out += 1;
+                    }
+                    result.data[out] = digits[index];
+                    out += 1;
+                    index += 1;
+                }
+                while ((index as i32) < point) {
+                    result.data[out] = 48;
+                    out += 1;
+                    index += 1;
+                }
+            }
             return result;
         }
     }
@@ -250,7 +439,7 @@ pub class String {
     // 以成员方法形式提供，外部模块只看到安全签名。
 
     // 以 `u16` 读出第 `index` 个码元（不越界校验，调用方须保证 `index < length()`）。
-    pub func unitAt(self, index: usize) -> u16 {
+    pub unsafe func unitAt(self, index: usize) -> u16 {
         let unit: u16 = 0;
         unsafe { unit = this.data[index]; }
         return unit;
@@ -258,31 +447,31 @@ pub class String {
 
     // 把全部码元按 UTF-8 写入 `out`，返回写入的字节数；孤立代理码元写 U+FFFD。
     // `out` 至少需要 `length() * 3 + 4` 字节。
-    pri func encodeUtf8(self, out: u8*) -> usize {
-        let used: usize = 0;
-        let index: usize = 0;
-        while (index < this.len) {
-            let unit = this.unitAt(index);
-            index += 1;
-            let code: u32 = unit as u32;
-            if (unit >= 0xD800 and unit <= 0xDBFF) {
-                let lone: boolean = true;
-                if (index < this.len) {
-                    let next = this.unitAt(index);
-                    if (next >= 0xDC00 and next <= 0xDFFF) {
-                        lone = false;
-                        index += 1;
-                        code = 0x10000 + ((code - 0xD800) << 10) + ((next as u32) - 0xDC00);
+    pri unsafe func encodeUtf8(self, out: u8*) -> usize {
+        unsafe {
+            let used: usize = 0;
+            let index: usize = 0;
+            while (index < this.len) {
+                let unit = this.unitAt(index);
+                index += 1;
+                let code: u32 = unit as u32;
+                if (unit >= 0xD800 and unit <= 0xDBFF) {
+                    let lone: boolean = true;
+                    if (index < this.len) {
+                        let next = this.unitAt(index);
+                        if (next >= 0xDC00 and next <= 0xDFFF) {
+                            lone = false;
+                            index += 1;
+                            code = 0x10000 + ((code - 0xD800) << 10) + ((next as u32) - 0xDC00);
+                        }
                     }
-                }
-                if (lone) {
+                    if (lone) {
+                        code = 0xFFFD;
+                    }
+                } else if (unit >= 0xDC00 and unit <= 0xDFFF) {
                     code = 0xFFFD;
                 }
-            } else if (unit >= 0xDC00 and unit <= 0xDFFF) {
-                code = 0xFFFD;
-            }
-            let at = used;
-            unsafe {
+                let at = used;
                 if (code < 0x80) {
                     out[at] = code as u8;
                     used += 1;
@@ -303,12 +492,13 @@ pub class String {
                     used += 4;
                 }
             }
+            return used;
         }
-        return used;
     }
 
-    // 以 UTF-8 字节写出自身，返回字节数；需要调用方提供 `length() * 3 + 4` 字节的缓冲区。
-    pub func writeUtf8(self, out: u8*) -> usize {
-        return this.encodeUtf8(out);
+    // 以 UTF-8 字节写出自身，返回字节数。
+    // unsafe 契约：out 指向至少 length() * 3 + 4 字节可写空间，且不与原串存储重叠。
+    pub unsafe func writeUtf8(self, out: u8*) -> usize {
+        unsafe { return this.encodeUtf8(out); }
     }
 }

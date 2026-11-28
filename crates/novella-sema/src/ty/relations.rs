@@ -38,9 +38,10 @@ pub(crate) fn ty_eq(a: &Ty, b: &Ty) -> bool {
     }
 }
 
-/// 函数签名判等（忽略 async / extern 标记）。
+/// 函数签名判等；调用安全契约属于函数类型，外部链接身份不参与判等。
 pub(crate) fn sig_eq(a: &FunctionSig, b: &FunctionSig) -> bool {
-    a.params.len() == b.params.len()
+    a.is_unsafe == b.is_unsafe
+        && a.params.len() == b.params.len()
         && a.params
             .iter()
             .zip(&b.params)
@@ -64,6 +65,17 @@ pub(crate) fn assignable(
         return true;
     }
     match (target, source) {
+        // 安全函数可放入相同签名的 unsafe 槽位，反向会丢失调用契约，必须拒绝。
+        (Ty::Function(target), Ty::Function(source)) => {
+            (target.is_unsafe || !source.is_unsafe)
+                && target.params.len() == source.params.len()
+                && target
+                    .params
+                    .iter()
+                    .zip(&source.params)
+                    .all(|(t, s)| ty_eq(&t.ty, &s.ty))
+                && ty_eq(&target.ret, &source.ret)
+        }
         // 未定型字面量归化到具体数值类型；整数还须落在目标位宽范围内（L02–L04）。
         // 这里只按正数上限判定：负数下限由一元 `-` 在取符号处判定（L04）。
         // 这里只按正数上限判定；负数下限由取负态 + [`int_negated_literal_fits`] 处理

@@ -227,6 +227,8 @@ pub struct FunctionView {
     /// 是否 `async` 函数
     pub is_async: bool,
     /// 是否 `extern` 函数（仅有签名、无函数体）
+    /// 调用方必须处于显式 unsafe 块；extern 也携带此标记。
+    pub is_unsafe: bool,
     pub is_extern: bool,
     /// 是否带隐式接收者（实例方法）
     ///

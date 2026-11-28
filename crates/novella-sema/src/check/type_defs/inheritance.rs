@@ -122,6 +122,7 @@ pub(super) fn trait_signature_compatible(
 ) -> bool {
     if required.type_params.len() != actual.type_params.len()
         || required.is_async != actual.is_async
+        || actual.is_unsafe && !required.is_unsafe
     {
         return false;
     }
@@ -268,6 +269,9 @@ fn check_override_sig(
     base: &MethodSig,
     parent_key: &(ModuleId, String),
 ) {
+    if method.sig.is_unsafe && !base.sig.is_unsafe {
+        sema.unsafe_error(module, method.name_span, "覆写不能将安全方法改为 unsafe");
+    }
     if method.is_static != base.is_static
         || method.sig.is_async != base.sig.is_async
         || method.sig.type_params.len() != base.sig.type_params.len()

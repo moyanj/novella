@@ -184,6 +184,8 @@ pub(crate) struct FunctionSig {
     /// 泛型形参名（按声明顺序；D05 的显式实参代入与实参推导都据此建立替换表）
     pub type_params: Vec<String>,
     pub is_async: bool,
+    /// 有效调用契约：显式 unsafe 或 extern 均为 true。
+    pub is_unsafe: bool,
     pub is_extern: bool,
     /// 实例方法（隐式接收 `this`）：首个无注解的 `self` 绑定为属主类型。
     /// 投影时该形参整体略去，
@@ -214,6 +216,7 @@ impl FunctionSig {
             type_param_count: self.type_param_count,
             type_parameters: self.type_params.clone(),
             is_async: self.is_async,
+            is_unsafe: self.is_unsafe,
             is_extern: self.is_extern,
             receiver,
         }
@@ -513,7 +516,7 @@ impl fmt::Display for Ty {
                 }
                 write!(f, ")")
             }
-            Ty::Function(_) => write!(f, "<函数>"),
+            Ty::Function(sig) => write!(f, "<{}函数>", if sig.is_unsafe { "unsafe " } else { "" }),
             Ty::Future(inner) => write!(f, "Future<{inner}>"),
             Ty::Associated { receiver, name, .. } => write!(f, "{receiver}.{name}"),
             Ty::Dynamic {

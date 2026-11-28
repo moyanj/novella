@@ -115,6 +115,7 @@ pub(crate) fn collect_module(sema: &mut Sema, module: ModuleId) {
                     type_param_count: 0,
                     type_params: vec![],
                     is_async: function.is_async,
+                    is_unsafe: function.is_unsafe || function.is_extern,
                     is_extern: function.is_extern,
                     is_method: false,
                 };

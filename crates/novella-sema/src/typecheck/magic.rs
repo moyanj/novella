@@ -151,6 +151,7 @@ impl Selected {
         operand: Option<(&Ty, Span)>,
     ) -> Ty {
         self.hit.check_visible(sema, ctx, self.call.method, span);
+        super::call::require_safe_call(sema, ctx, &self.sig, span);
         if let Some((actual, site)) = operand {
             let Some(param) = self.sig.params.get(1) else {
                 return Ty::Error;

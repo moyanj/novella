@@ -1,8 +1,10 @@
 # Novella 标准库设计（std）
 
-> 2026-11-21 实现修订：当前范围仅为 UTF-16 的 `String` class 与默认导入的 `site`，
-> 支持入口 `@no_std;`。当前源码与限制见 [std/README.md](../std/README.md)。
-> 下文 UTF-8 struct、字符串 runtime 函数和其他模块属于旧草案，不作为当前实现契约。
+> 2026-11-28 实现修订：当前标准库按 `modules.toml` 分为 core / alloc / std，包含纯 Novella
+> 内存、位运算、数学、泛型区间算法、UTF-16 `String` 和默认重导出环境 `site`；支持 `@no_std;`
+> 与 `@no_alloc;`。原始区间接口以 `unsafe func` 表达调用契约；全部外部声明集中在 `ffi.nov`，
+> 平台服务用 `@cfg` 裁剪。当前源码与限制见 [std/README.md](../std/README.md)。
+> 下文 UTF-8 struct、字符串专用 runtime、两层划分及预编译库目录属于旧草案，不作为当前实现契约。
 
 > 版本：**0.2**（2026-11-15）· 状态：**待评审，未实现**
 > v0.2 变更：标准库系统层改为**直接链接预编译目标文件**（§2.1）；`string` **不再是语言内建类型**，
@@ -43,7 +45,7 @@ std/                                        ← 标准库根（同时是 crate �
 | --- | --- | --- |
 | 模块 = 文件，`std:io` → `std/io.nov` | `design.md` §4.3 | 一个标准库模块就是一个 `.nov` 文件 |
 | `type` 别名不可跨模块导入 | `design.md` §4.4 | 跨模块共享的 API 一律用 class / struct 表达 |
-| 裸指针、指针算术、解引用只在 `unsafe` 内 | `design.md` §6 | 标准库内部要用 `unsafe` 包装，**用户侧不见 `unsafe`、不见 `T*`** |
+| 裸指针访问与不安全函数调用只在 `unsafe` 内 | `design.md` §6 | 安全接口自行校验；原始区间以 `unsafe func` 向调用方公开前提 |
 | struct 无继承，可用魔法方法定义 `==` 等运算符 | `design.md` §4.10、§8 | struct 按值传递 |
 | 生命周期特殊方法仅 class 有（`__init`/`__destroy`/`__str`/`__enter`/`__exit`） | `design.md` §4.6.1 | 容器、资源类型是 class |
 | `std:` 不得使用不透明外部符号当**类型** | `docs/sema-coverage.md` M09 / `design.md` §4.3 | `std` 的**类型**必须由 `.nov` 声明并参与完整类型检查；只有**函数/全局**可以是 `extern`，且必须给出 `.nov` 声明 |
@@ -102,9 +104,9 @@ extern func novella_rt_string_from_literal(ptr: u8*, len: usize) -> String;
 6. **HIR 不变**：`HirItem::ExternFunction` 已经是「只声明不建基本块」，无需新增 HIR 结构；
    新增的只有 codegen 的**链接清单**（来自 sema 的 `resolved_imports` 中属于 `std:` 的模块
    → 其 manifest 的归档）
-7. **安全边界**：`extern` 调用按 `design.md` §6 必须在 `unsafe` 内，因此**只有 `std/*.nov`
-   内部出现 `unsafe`**。安全层函数在函数体内 `unsafe { ... }` 后返回普通值，用户代码调用
-   它们不需要 `unsafe`。这条规则是"extern 仍需 unsafe"与"用户不见 unsafe"同时成立的唯一写法。
+7. **安全边界**：`extern` 隐含不安全调用契约；普通函数或方法可声明为 `unsafe func`。
+   安全接口必须在内部建立有效性前提；无法校验的原始指针 / 区间 API 必须公开不安全契约，
+   由用户在显式 `unsafe { ... }` 中调用。函数体自身仍需显式 `unsafe`，不能以函数标记替代。
 8. **预编译产物不含 novella 语义**：`.a` 里只能是 C ABI 可见的符号；任何需要类型检查的
    逻辑都必须在 `.nov` 里重写，**不得**为了省事把 API 直接暴露成 extern。
 9. **不带 `.a` 的平台**：`std:io` / `std:sync` 这类必须系统层的模块，在没有对应

@@ -16,6 +16,11 @@ pub(crate) fn configure(program: &mut Program, options: &CfgOptions) -> Vec<(Spa
     program.items.retain_mut(|item| {
         let (directives, members) = match item {
             Item::Function(value) => (&mut value.directives, None),
+            Item::Statement(statement) => match statement.as_mut() {
+                Statement::Variable(value) => (&mut value.directives, None),
+                Statement::VariableList { directives, .. } => (directives, None),
+                _ => return true,
+            },
             Item::Class(value) => (&mut value.directives, Some(&mut value.members)),
             Item::Struct(value) => (&mut value.directives, Some(&mut value.members)),
             Item::Trait(value) => (&mut value.directives, Some(&mut value.members)),

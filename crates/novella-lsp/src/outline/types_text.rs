@@ -95,14 +95,20 @@ pub(crate) fn function_type_text(function_type: &FunctionType) -> String {
         .params
         .iter()
         .map(|param| match &param.ty {
+            Some(ty) if param.name.is_empty() => type_expr_text(ty),
             Some(ty) => format!("{}: {}", param.name, type_expr_text(ty)),
             None => param.name.clone(),
         })
         .collect::<Vec<_>>()
         .join(", ");
+    let prefix = if function_type.is_unsafe {
+        "unsafe "
+    } else {
+        ""
+    };
     match &function_type.return_type {
-        Some(return_type) => format!("func({params}) -> {}", type_expr_text(return_type)),
-        None => format!("func({params})"),
+        Some(return_type) => format!("{prefix}func({params}) -> {}", type_expr_text(return_type)),
+        None => format!("{prefix}func({params})"),
     }
 }
 

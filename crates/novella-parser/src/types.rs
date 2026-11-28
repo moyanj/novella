@@ -79,6 +79,7 @@ impl Parser {
                 .unwrap_or(params_span.start);
             let end = return_type.span().end;
             return Some(TypeExpr::Function(FunctionType {
+                is_unsafe: false,
                 type_parameters,
                 params,
                 return_type: Some(Box::new(return_type)),
@@ -86,7 +87,7 @@ impl Parser {
             }));
         }
         // 形态 ②：`func (a: int) -> int`
-        if self.check(TokenKind::Func) {
+        if self.check(TokenKind::Func) || self.check(TokenKind::Unsafe) {
             return self.parse_function_type();
         }
         // 形态 ③：括号开头。`(T, U) -> V` 是箭头函数类型，`(T, U)` 是元组类型，
@@ -158,6 +159,7 @@ impl Parser {
         let return_type = self.parse_type_expr()?;
         let end = return_type.span().end;
         Some(TypeExpr::Function(FunctionType {
+            is_unsafe: false,
             type_parameters: vec![],
             params,
             return_type: Some(Box::new(return_type)),
@@ -179,8 +181,10 @@ impl Parser {
 
     /// 解析 `func (参数列表) -> 返回类型`（对应文法 `functionType`）。
     fn parse_function_type(&mut self) -> Option<TypeExpr> {
+        let unsafe_token = self.eat(TokenKind::Unsafe);
         let keyword = self.expect(TokenKind::Func)?;
-        let start = keyword.span.start;
+        let start = unsafe_token.as_ref().unwrap_or(&keyword).span.start;
+        let is_unsafe = unsafe_token.is_some();
         let type_parameters = if self.check(TokenKind::LessThan) {
             self.parse_type_parameters()
         } else {
@@ -191,6 +195,7 @@ impl Parser {
         let return_type = self.parse_type_expr()?;
         let end = return_type.span().end;
         Some(TypeExpr::Function(FunctionType {
+            is_unsafe,
             type_parameters,
             params,
             return_type: Some(Box::new(return_type)),

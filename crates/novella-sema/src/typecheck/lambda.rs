@@ -141,6 +141,7 @@ pub(crate) fn check_lambda(
         // lambda 不支持泛型形参
         type_params: vec![],
         is_async: lambda.is_async,
+        is_unsafe: false,
         is_extern: false,
         is_method: false,
     };

@@ -136,6 +136,8 @@ pub struct Param {
 /// 函数类型（对应 `functionType` / `arrowFunctionType`，两者合并）
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Spanned)]
 pub struct FunctionType {
+    /// 调用方必须在显式 unsafe 块中履行安全契约。
+    pub is_unsafe: bool,
     /// 泛型参数（`<T>`）
     pub type_parameters: Vec<TypeParameter>,
     /// 参数列表

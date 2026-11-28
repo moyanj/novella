@@ -1,6 +1,7 @@
 # String、ARC 与 HIR/sema 实现交接
 
-更新时间：2026-11-21
+原始交接记录：2026-11-21；浮点格式化与外部边界于 2026-11-28 更新。
+除明确更新的标准库条目外，下文保留原始交接时的实现范围；当前语言能力以源码和原生回归为准。
 
 本文记录继续实现后的工作树状态。初始 String 原生程序的引用计数崩溃已修复，class ARC、weak、UTF-16 String、格式化串和字节数组已接通 sema → HIR → LLVM → runtime/std。全部改动保持未提交、未推送；保留接手前的工作树变更。
 
@@ -37,7 +38,8 @@ weak 字段不可取裸地址，避免把控制块 handle 当成载荷指针。�
 - 普通/raw 字符串物化为 UTF-16 String；`+`、`+=`、内容比较和索引调用标准库方法。
 - `length()` 与索引按 UTF-16 码元，索引结果为只读 `u16`；`charCount()` 统计代理对形成的码点；`slice()` 按码元切片，允许孤立代理码元。
 - f-string 使用 sema 保存的已检查插值 AST，HIR 不重新解析插值。支持整数、boolean、f32/f64、String 和 class `__str`；不增加格式说明符。
-- 浮点格式化由标准库调用 C11 `strfromd` 固定 ABI，f32 使用 9 位、f64 使用 17 位有效数字；当前原生目标是 Linux x86-64，依赖 libc 对该符号的支持。无浮点目标通过 `@cfg(target_has_float)` 整体裁掉该方法与 extern 声明。
+- 浮点格式化已改为纯 Novella 的 IEEE 位拆分与栈上十进制大整数，f32 使用 9 位、f64 使用 17 位有效数字，按 `%g` 的最近偶数规则输出；不再依赖 libc 格式化函数。无浮点目标通过 `@cfg(target_has_float)` 裁掉相关公开方法与私有实现。全部标准库外部声明集中在 `std:ffi`，宿主 `write` 使用目标条件编译。
+- `String.unitAt` 与 `String.writeUtf8` 现在声明为 `unsafe func`，分别要求调用方保证下标有效、输出区间足够且不与原串存储重叠。安全码元入口仍为 `codeUnitAt` 与字符串下标；完整契约见 `std/README.md`。
 - `b"..."` 为独立 `u8[]`，支持 no_std；未导入 `std:string` 时，no_std 的普通字符串字面量是只读 UTF-16 静态指针，不分配、不触发 ARC；导入后与常规模式一致。数组载荷包含长度与连续元素，尺寸/对齐由 LLVM TargetData 计算，索引越界 trap；裸指针索引仍遵循 unsafe 契约。
 - class new 展开字段默认初值及构造默认实参，求值使用定义模块环境。
 

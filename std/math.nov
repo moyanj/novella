@@ -1,74 +1,92 @@
 // IEEE-754 双精度常量。
+@cfg(target_has_float)
 pub const PI: f64 = 3.141592653589793;
+@cfg(target_has_float)
 pub const E: f64 = 2.718281828459045;
 
-// f64 绝对值：NaN 与 ±inf 原样返回，-0.0 返回 +0.0（IEEE 规定）。
+// 同宽指针重解释只读取局部值，不做浮点与整数之间的数值转换。
+@cfg(target_has_float)
+pri func floatBits(x: f64) -> u64 {
+    let address = &x;
+    unsafe { return *(address as u64*); }
+}
+
+@cfg(target_has_float)
+pri func floatFromBits(bits: u64) -> f64 {
+    let address = &bits;
+    unsafe { return *(address as f64*); }
+}
+
+// 清除符号位；±0 均返回 +0，NaN 的载荷位保持不变。
+@cfg(target_has_float)
 pub func fabs(x: f64) -> f64 {
-    if (x <= 0.0) { return -x; }
-    if (x > 0.0) { return x; }
-    return x;
+    return floatFromBits(floatBits(x) & 0x7FFFFFFFFFFFFFFF);
 }
 
-// `|x| >= 2^63` 的阈值：此处上 f64 已无小数位，取整即原值。
-// 该值必须严格小于 2^63，否则 `x as i64` 在 2^63 本身即溢出。
-pri func beyondIntegerRange(x: f64) -> boolean {
-    let limit: f64 = 9223372036854775808.0;
-    if (x >= limit) { return true; }
-    if (x <= -limit) { return true; }
-    return false;
-}
-
-// 向零取整：区间内靠 `as i64` 截断（硬件截断指令），越界时 f64 已无小数位，原样返回。
-// 注意 `x / 1.0` 在 IEEE-754 下不取整，不能用于整数化。
+// 清除小数对应的尾数位，保留负零，并避开 NaN、无穷和大值的整数转换。
+@cfg(target_has_float)
 pub func trunc(x: f64) -> f64 {
-    if (beyondIntegerRange(x)) { return x; }
-    return (x as i64) as f64;
+    let bits = floatBits(x);
+    let exponent = (((bits >> 52) & 0x7FF) as i32) - 1023;
+    if (exponent < 0) {
+        return floatFromBits(bits & 0x8000000000000000);
+    }
+    if (exponent >= 52) { return x; }
+    let fractionMask: u64 = 0x000FFFFFFFFFFFFF;
+    let fraction = fractionMask >> (exponent as u64);
+    return floatFromBits(bits & ~fraction);
 }
 
-// 向上取整：先截断，有小数余量再加一。NaN 与 ±inf 因比较为假而原样返回。
+// 向上取整：先截断，有小数余量再加一；NaN、无穷与负零保持不变。
+@cfg(target_has_float)
 pub func ceil(x: f64) -> f64 {
-    if (beyondIntegerRange(x)) { return x; }
-    let whole = (x as i64) as f64;
+    let whole = trunc(x);
     if (whole < x) { return whole + 1.0; }
     return whole;
 }
 
 // 向下取整：先截断，有小数余量再减一。
+@cfg(target_has_float)
 pub func floor(x: f64) -> f64 {
-    if (beyondIntegerRange(x)) { return x; }
-    let whole = (x as i64) as f64;
+    let whole = trunc(x);
     if (whole > x) { return whole - 1.0; }
     return whole;
 }
 
-// 四舍五入；沿用旧实现的规则——正半轴与向上取整相同，负半轴向远离零取整。
-// 即 `.5` 一律远离零（2.5 -> 3、-2.5 -> -3），不做银行家舍入。
+// 四舍五入：半值远离零（2.5 -> 3、-2.5 -> -3），非半值按最近整数舍入。
+@cfg(target_has_float)
 pub func round(x: f64) -> f64 {
-    if (beyondIntegerRange(x)) { return x; }
-    let whole = (x as i64) as f64;
+    let whole = trunc(x);
     let rest = x - whole;
-    if (x >= 0.0) {
-        if (rest >= 0.5) { return whole + 1.0; }
-        return whole;
-    }
+    if (rest >= 0.5) { return whole + 1.0; }
     if (rest <= -0.5) { return whole - 1.0; }
     return whole;
 }
 
-// 平方根：初值取 x 的一半，Newton 迭代 y <- (y + x / y) 的一半。
-// 停止条件用相邻两次的相对变化，2^-50 的阈值大于 Newton 末段两个候选值的差，
-// 因此必然终止；NaN 与正无穷会让比较为假而立即返回。
+// 平方根：位模式初值的相对误差不超过约 6.1%，六次 Newton 迭代进入舍入误差量级。
+// 次正规输入先乘 2^54，结果再乘 2^-27；中间值不会下溢或因相加而溢出。
+// 有限正数以 2 ULP 原生回归验证，不承诺所有输入都正确舍入。
+@cfg(target_has_float)
 pub func sqrt(x: f64) -> f64 {
-    if (x <= 0.0) { return 0.0; }
-    let tolerance: f64 = 0.0000000000000008881784197001252;
-    let half: f64 = 0.5;
-    let guess = x * half;
-    let next = (guess + x / guess) * half;
-    while (fabs(next - guess) > next * tolerance) {
-        guess = next;
-        next = (guess + x / guess) * half;
+    let bits = floatBits(x);
+    let magnitude = bits & 0x7FFFFFFFFFFFFFFF;
+    if (magnitude == 0 or magnitude > 0x7FF0000000000000) { return x; }
+    if ((bits >> 63) != 0) { return floatFromBits(0x7FF8000000000000); }
+    if (magnitude == 0x7FF0000000000000) { return x; }
+
+    let value = x;
+    let scale: f64 = 1.0;
+    if (magnitude < 0x0010000000000000) {
+        value *= 18014398509481984.0;
+        scale = 0.000000007450580596923828125;
     }
-    return next;
+    let guess = floatFromBits((floatBits(value) >> 1) + 0x1FF8000000000000);
+    let iteration: int = 0;
+    while (iteration < 6) {
+        guess = (guess + value / guess) * 0.5;
+        iteration += 1;
+    }
+    return guess * scale;
 }
 
 // 对 i64::MIN 也成立：先平移再取负，避免有符号溢出。

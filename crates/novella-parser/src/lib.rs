@@ -324,7 +324,15 @@ impl Parser {
         // 当前 token 决定了后面是什么 item；TokenKind: Copy，取出后不再借用 self。
         // `async` 是函数声明的修饰前缀（`async func f()`），在这里并入 `func` 分支。
         let kind = match self.peek().map(|token| token.kind) {
-            Some(TokenKind::Async) if self.check_n(TokenKind::Func, 1) => TokenKind::Func,
+            Some(TokenKind::Unsafe | TokenKind::Async)
+                if self.check_n(TokenKind::Func, 1)
+                    || matches!(
+                        self.peek_n(1).map(|token| token.kind),
+                        Some(TokenKind::Unsafe | TokenKind::Async)
+                    ) && self.check_n(TokenKind::Func, 2) =>
+            {
+                TokenKind::Func
+            }
             other => other?,
         };
 
@@ -334,6 +342,8 @@ impl Parser {
                 TokenKind::SemiColon
                     | TokenKind::OpenBrace
                     | TokenKind::Func
+                    | TokenKind::Let
+                    | TokenKind::Const
                     | TokenKind::Async
                     | TokenKind::Class
                     | TokenKind::Struct
@@ -412,9 +422,16 @@ impl Parser {
             // 与兜底分支同样包装成 [`Item::Statement`]
             TokenKind::Let | TokenKind::Const => {
                 // 可见性已在上面解析并校验过；这里带着它继续解析声明本体
-                self.parse_variable_statement(scope)
-                    .map(Box::new)
-                    .map(Item::Statement)
+                let mut statement = self.parse_variable_statement(scope)?;
+                match &mut statement {
+                    Statement::Variable(value) => value.directives = directives,
+                    Statement::VariableList {
+                        directives: attached,
+                        ..
+                    } => *attached = directives,
+                    _ => unreachable!("变量声明解析只能返回单绑定或声明列表"),
+                }
+                Some(Item::Statement(Box::new(statement)))
             }
             // 其余起始关键字按文法 `sourceElement` 的 `statement` 分支兜底，
             // 对应 [`Item::Statement`]；起始 token 由 parse_statement 自行消费。
@@ -637,6 +654,7 @@ impl Parser {
         scope: Option<Scope>,
         start: usize,
     ) -> Option<Item> {
+        let is_unsafe = self.eat(TokenKind::Unsafe).is_some();
         self.expect(TokenKind::Func)?;
         let name = self.expect(TokenKind::Identifier)?;
         let type_parameters = self.parse_type_parameters();
@@ -647,6 +665,7 @@ impl Parser {
             self.error_here("extern 函数声明末尾应为 `;`");
         }
         let function_type = FunctionType {
+            is_unsafe,
             type_parameters,
             params,
             return_type: return_type.map(Box::new),
@@ -661,6 +680,7 @@ impl Parser {
             r#type: Some(function_type),
             block: None,
             scope,
+            is_unsafe,
             is_extern: true,
             is_async: false,
             name_span: name.span,
@@ -734,12 +754,17 @@ impl Parser {
         let scope = self.parse_visibility().unwrap_or(None);
         let mut is_static = false;
         let mut is_weak = false;
+        let mut is_unsafe = false;
         // 可见性之后允许 `static` / `weak` 任意顺序出现各一次
         loop {
             match self.peek().map(|token| token.kind) {
                 Some(TokenKind::Static) if !is_static => {
                     self.advance();
                     is_static = true;
+                }
+                Some(TokenKind::Unsafe) if !is_unsafe => {
+                    self.advance();
+                    is_unsafe = true;
                 }
                 Some(TokenKind::Weak) if !is_weak => {
                     self.advance();
@@ -790,6 +815,7 @@ impl Parser {
                 None
             };
             return Some(ClassMember::Method(MethodMember {
+                is_unsafe,
                 name_span: name.span,
                 directives,
                 modifiers,
@@ -803,6 +829,9 @@ impl Parser {
                     end: self.last_end().max(end),
                 },
             }));
+        }
+        if is_unsafe {
+            self.error_here("`unsafe` 只能修饰函数或方法");
         }
         // 字段：编译器指令按 E-01 保留（合法性由语义分析判定）
         let name = self.expect(TokenKind::Identifier)?;
@@ -960,9 +989,20 @@ impl Parser {
         start: usize,
     ) -> Option<Item> {
         // 入口：`Func` 或 `Async` 开头（后者隐含 `func` 紧随其后）
-        let is_async = self.peek().map(|token| token.kind) == Some(TokenKind::Async);
-        if is_async {
-            self.advance();
+        let mut is_async = false;
+        let mut is_unsafe = false;
+        loop {
+            match self.peek().map(|token| token.kind) {
+                Some(TokenKind::Async) if !is_async => {
+                    self.advance();
+                    is_async = true;
+                }
+                Some(TokenKind::Unsafe) if !is_unsafe => {
+                    self.advance();
+                    is_unsafe = true;
+                }
+                _ => break,
+            }
         }
         self.expect(TokenKind::Func)?;
         let name = match self.expect(TokenKind::Identifier) {
@@ -990,6 +1030,7 @@ impl Parser {
         let block = self.parse_block()?;
         let end = block.span.end;
         let function_type = FunctionType {
+            is_unsafe,
             type_parameters,
             params,
             return_type: return_type.map(Box::new),
@@ -1001,6 +1042,7 @@ impl Parser {
             r#type: Some(function_type),
             block: Some(Box::new(Statement::Block(block))),
             scope,
+            is_unsafe,
             is_extern: false,
             is_async,
             name_span: name.span,

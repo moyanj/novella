@@ -27,6 +27,13 @@ pub(crate) fn check_module(sema: &mut Sema, module: ModuleId) {
             Item::Class(c) => c.directives.as_slice(),
             Item::Struct(s) => s.directives.as_slice(),
             Item::Trait(t) => t.directives.as_slice(),
+            Item::Statement(statement) => match statement.as_ref() {
+                novella_ast::stmt::Statement::Variable(value) => value.directives.as_slice(),
+                novella_ast::stmt::Statement::VariableList { directives, .. } => {
+                    directives.as_slice()
+                }
+                _ => &[],
+            },
             _ => &[],
         };
         for directive in directives {
@@ -129,6 +136,9 @@ fn check_main_entry(sema: &mut Sema, items: &[Item]) {
         );
         return;
     };
+    if main.is_unsafe {
+        sema.unsafe_error(0, main.name_span, "程序入口 main 不能声明为 unsafe");
+    }
     if main.is_extern {
         return; // E5 已报「`main` 不能声明为 extern」
     }

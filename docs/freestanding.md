@@ -17,10 +17,12 @@
 | runtime | `none` | `managed` | 是否允许托管对象与 ARC |
 | code-model | `kernel` | `small` | 最高 2 GiB 内核地址或低地址静态模型 |
 
-裸机目标同样可以导入 core 层标准库（`std:mem`、`std:bits` 以及无浮点目标上的其余纯计算模块）；
+裸机目标同样可以导入 core 层标准库（`std:mem`、`std:bits`、`std:algorithm` 及 `std:math` 的整数部分）；
 alloc 层（如 `std:string`）需要 `--runtime managed`，并由平台提供
 `novella_platform_alloc` / `novella_platform_free` / `novella_platform_panic`。
-`std:io`、`std:site` 等 std 层模块在裸机不可用；`std:math` 需要支持浮点的目标。
+`std:io`、`std:site` 等 std 层模块在裸机不可用；`std:math` 的浮点声明与 `std:string` 的浮点格式化
+通过 `@cfg(target_has_float)` 裁剪，`std:ffi` 的宿主 `write` 通过目标条件编译移除。
+`unsafe func` 的声明、类型关系与调用检查对所有目标一致；原始区间接口仍须在 `unsafe` 块内调用。
 
 `@no_alloc;` 只收紧标准库导入层级，不覆盖 `--runtime` 的托管对象能力：`runtime=managed`
 时仍可 `new` 用户自定义 class 并由 runtime 分配器托管。要让整个程序零分配，应同时使用

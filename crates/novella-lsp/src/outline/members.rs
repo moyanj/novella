@@ -61,7 +61,11 @@ impl Walker<'_> {
     }
 
     pub(crate) fn method(&mut self, method: &MethodMember, parent: usize) {
-        let detail = signature_text(Some(&method.params), method.return_type.as_ref());
+        let detail = signature_text(
+            Some(&method.params),
+            method.return_type.as_ref(),
+            method.is_unsafe,
+        );
         let index = self.push(
             &method.name,
             OutlineKind::Method,

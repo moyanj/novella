@@ -580,6 +580,7 @@ impl Sema {
                 .map(|p| crate::ty::param_key(module, p))
                 .collect(),
             is_async: false,
+            is_unsafe: function_type.is_unsafe,
             is_extern: false,
             is_method: false,
         }

@@ -931,7 +931,11 @@ analysis.rs:125-139 → generic_uses 校验 type_param_bounds
 
 ## 第 8 章 `typecheck/` 表达式与 unsafe 规则
 
-> **术语纠正**：代码中**没有函数级 unsafe 修饰符**——只有 `Statement::Unsafe`，`FunctionSig` 只有 `is_extern`；AST 中也**没有 `Expression::Super`**（super 表达式未实现）。
+> **2026-11-28 更新**：现在支持函数 / 方法的 `unsafe func` 声明与 `unsafe func (...) -> T`
+> 函数类型，`FunctionSig.is_unsafe` 记录有效调用约束（`extern` 也属于不安全调用）。
+> `typecheck/call.rs::require_safe_call` 统一检查直接、间接和协议隐式调用；函数体仍需显式
+> `Statement::Unsafe`，lambda 不继承外层不安全上下文。下文旧行号与只检查 `is_extern` 的
+> 描述保留为历史结构记录，以当前源码为准。AST 中仍没有 `Expression::Super`。
 
 ### 8.1 三个检查出口与类型登记
 

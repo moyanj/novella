@@ -140,7 +140,7 @@
 | E17R | 匿名对象结构类型、宽赋窄、重复键与简写 | 已确认 D07 | `expr/aggregates.rs` / `Ty::Object` | 已实现 | object-ok 宽赋窄并读取字段通过；未定义简写只报一次名称错误 | S12b |
 | E18R | 数组字面量元素类型取首元素并统一 | design §5.2.1 | `expr.rs::check_array_literal` | 已实现 | 反：元素类型不一致报错 | S03 |
 | E19R | 空数组需 `T[0]` 上下文给出元素类型 | design §5.2.1、§7.7 | `expr/hints.rs`、`expr/aggregates.rs` | **已实现** | 定长声明、实参、返回值等位置可定型；无元素类型或长度不匹配报错 | **S03 完成** |
-| E20R | 调用：实参个数、类型、默认值、extern 需 unsafe | design §4.8；§6.2 | `call.rs::check_call` + `instance_param_tys` | **已实现** | 反：少参/多参/类型不符；正：`takes([])` 由形参定型 | **S03 完成** |
+| E20R | 调用：实参个数、类型、默认值；显式 unsafe / extern 的直接、间接和协议调用需 unsafe | design §4.8；§6.2 | `call.rs::check_call` + `require_safe_call` | **已实现** | 反：少参/多参/类型不符、块外不安全调用；正：安全函数可赋给 unsafe 函数类型，反向拒绝，重导出与泛型保留契约 | **S03 完成；2026-11-28 安全契约扩展** |
 | E21R | `new`：`__init` 实参检查；无 `__init` 不得传参；抽象类实例化 | design §4.6.1；plan S10b | `call.rs::check_new` + `type_defs::is_abstract_class` | **已实现** | 反：`new Shape()` 报「是抽象类…不能 new」；正：实现完抽象方法的子类可 new | **S04a 完成（D02）** |
 | E22R | 索引：定长数组 / 指针（unsafe）/ 元组字面量下标 / `__getitem` 读取协议 / `__setitem` 写入协议 | design §4.10、§6.5 | `typecheck/call.rs`、`unsafe_rules/assignment.rs` | 已实现 | 元组拒绝动态或越界下标；自定义下标写入要求 `__setitem`，复合赋值与后缀更新还要求匹配的 `__getitem`；String 下标只读，返回 UTF-16 码元 | — |
 | E22aR | class / struct 魔法方法运算符派发 | design §4.10 | `typecheck/magic.rs`、`unsafe_rules/operators.rs`、`unsafe_rules/assignment.rs` | 已实现 | 正向、反向、一元、比较取反、复合与后缀写回；内建短路与身份比较不变 | — |

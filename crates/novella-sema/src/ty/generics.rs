@@ -145,6 +145,7 @@ pub(crate) fn rewrite_type(ty: &Ty, rewrite: &mut impl FnMut(&Ty) -> Option<Ty>)
                 type_param_count: sig.type_param_count,
                 type_params: sig.type_params.clone(),
                 is_async: sig.is_async,
+                is_unsafe: sig.is_unsafe,
                 is_extern: sig.is_extern,
                 is_method: sig.is_method,
             }))

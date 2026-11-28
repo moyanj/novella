@@ -256,6 +256,17 @@ pub(crate) fn check_fstring_interpolation(
             }
             _ => None,
         };
+        if let Some(hit) = &method {
+            hit.check_visible(sema, ctx, "__str", expression.span());
+            if let crate::typecheck::member::MemberInfo::Method(method) = &hit.info {
+                crate::typecheck::call::require_safe_call(
+                    sema,
+                    ctx,
+                    &method.sig,
+                    expression.span(),
+                );
+            }
+        }
         if !method.is_some_and(|hit| matches!(hit.info,
             crate::typecheck::member::MemberInfo::Method(method)
             if !method.is_static && method.sig.params.len() == 1 && sema.is_string_type(&method.sig.ret))) {

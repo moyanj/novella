@@ -149,6 +149,7 @@ impl Parser {
                 break;
             }
             declarations.push(VariableStmt {
+                directives: vec![],
                 pattern,
                 ty,
                 value,
@@ -175,6 +176,7 @@ impl Parser {
         // 多绑定：同一作用域按序求值。包成 VariableList 而非 Block——
         // Block 会引入不存在的嵌套作用域，导致 sema 作用域分析出错（C-06）
         Some(Statement::VariableList {
+            directives: vec![],
             declarations,
             span: Span { start, end },
         })
@@ -421,6 +423,7 @@ impl Parser {
                     value = Some(self.parse_expression()?);
                 }
                 declarations.push(VariableStmt {
+                    directives: vec![],
                     pattern,
                     ty,
                     value,
