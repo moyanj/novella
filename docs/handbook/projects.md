@@ -39,7 +39,7 @@ func main() -> int {
 ```
 
 `pub` 将声明公开给导入者。相对导入从当前模块所在目录解析；
-标准库使用 `std:` 前缀，例如 `from "std:math" import abs;`。
+标准库使用 `std:` 前缀和目录路径，例如 `from "std:core/math" import abs;`。
 模块路径使用 `/` 分段，不写 `.` 或 `..` 段；用 `super:` 从上级目录解析，
 用 `@:` 从最近的 `nov.toml` 所在目录解析。先查找 `.nov` 文件，再查找目录中的 `lib.nov`。
 具名导入也可用 `as` 指定本地别名。

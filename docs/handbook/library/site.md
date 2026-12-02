@@ -1,21 +1,16 @@
-# std:site：默认环境
+# `std:site`：默认环境
 
-`std:site` 是普通程序的默认环境模块，属于 std 层。
-它不实现另一套字符串或输出，而是重新导出已有声明，
-使最小程序可以直接使用 `String`、`string`、`print`、`println`。
-
-## 导出内容
+`std:site` 是普通程序的默认环境模块，属于 std 层。它重导出标准文本和输出 API：
 
 | 名字 | 来源 | 含义 |
 | --- | --- | --- |
-| `String` | `std:string` | 托管 UTF-16 字符串 class |
-| `string` | `std:string` | 同一类型的别名 |
-| `print` | `std:io` | 输出文本 |
-| `println` | `std:io` | 输出文本并换行 |
+| `CStr`、`Text` | `std:core/cstr` | 静态 UTF-8 文本与只读文本协议 |
+| `String`、`string` | `std:alloc/string` | 同一个拥有型 UTF-8 托管字符串类型 |
+| `print`、`println` | `std:io` | 输出文本；后者追加 LF |
 
-```text
+```novella
 func greet(name: string) -> String {
-    return "Hello, " + name;
+    return String.fromLiteral("Hello, ") + name;
 }
 
 func main() -> int {
@@ -24,20 +19,18 @@ func main() -> int {
 }
 ```
 
-`String` 与 `string` 指向同一个类型，大小写差异不会创建新的存储表示。
-显式导入 `from "std:site" import println;` 也可通过这层公开转发取得输出函数。
+普通字符串字面量是安全的 `CStr`，带显式字节长度和末尾 NUL。安全的 `String.fromLiteral`
+会复制它；文本参数可直接接受 `CStr` 或 `String`。二者不会因相同拼写而成为同一种表示。
 
-## 名字遮蔽
+## 名字遮蔽与显式导入
 
-用户局部声明优先于默认环境绑定。
-若需要避免同名冲突，可显式具名导入并改名，或在自己的模块边界选择更清楚的名字。
-声明一个同名 `String` class 不会获得标准字符串类型的编译器特殊身份。
+用户模块中的本地声明优先于默认环境绑定。若需避免同名冲突，可显式具名导入并改名，
+或通过对应模块限定来源。`std:site` 可显式导入：
 
-## 限制环境
+```novella
+from "std:site" import println, String;
+```
 
-`@no_std` 或 `@no_alloc` 入口不再依赖普通 std 层默认环境。
-需要何种类型或函数，应在允许的层级内显式导入，并检查最终运行时要求。
-例如 `@no_std` 配合 managed 仍可使用 alloc 层字符串，但不能由此推断宿主输出可用。
-
-需要不分配、无宿主依赖的代码时，从 core 层模块开始；需要裸机入口时，还须处理目标、
-启动和链接。参见[标准库分层](../language/stdlib.md)与[目标指南](../tooling/targets.md)。
+`@no_std` 或 `@no_alloc` 入口不获得普通 std 默认环境。需要何种类型或函数，应在可用层级
+中显式导入并检查 runtime 要求；`@no_std` 配合 managed 仍可使用 alloc 字符串，但不能
+因此使用 std 输出。参见[标准库分层](../language/stdlib.md)。

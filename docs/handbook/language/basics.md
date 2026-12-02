@@ -88,4 +88,4 @@ let (number, name) = pair;
 
 数组元素类型一致；空数组需要上下文类型。当前数组参数不携带长度，
 不能假定存在通用 `.length` 属性。字符串是独立的托管类型，
-使用 `length()`、`charCount()` 等接口，详见[标准库](stdlib.md)。
+字符串 `length()` 返回 UTF-8 字节数，`charCount()` 返回 Unicode 标量值数；详见[标准库](stdlib.md)。

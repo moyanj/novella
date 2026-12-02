@@ -1,56 +1,48 @@
-# std:io：标准输出
+# `std:io`：输入输出
 
-`std:io` 属于 std 层，依赖宿主系统输出与 managed 分配能力。
-普通环境已通过 `std:site` 获得 `print`、`println`，也可以显式具名导入。
-当前模块是标准输出接口，不是完整文件系统、终端或网络库。
+`std:io` 属于 std 层。它提供标准输出、拥有型 I/O 句柄和错误码；文件操作另见
+[`std:fs`](system.md#files-and-paths)，网络流见[`std:net`](system.md#network-time-random)。
 
-## 接口
+## 标准输出
 
 | 函数 | 参数 | 行为 |
 | --- | --- | --- |
-| `print(message: String)` | 一段字符串 | 写出内容，不追加换行 |
-| `println(message: String)` | 一段字符串 | 写出内容，再追加 LF |
+| `print(message)` | `Text` | 写出所有 UTF-8 字节，不追加换行 |
+| `println(message)` | `Text` | 写出所有 UTF-8 字节，再追加 LF |
 
-```text
+```novella
 from "std:io" import print, println;
 
 func main() -> int {
     print("name: ");
-    println("novella");
+    println("Novella");
     println(f"count={3}");
-    println("");
     return 0;
 }
 ```
 
-`print` 与 `println` 不接收任意数量的杂合参数。
-需要输出数字、布尔或多个片段时，先构造字符串，例如 `println(f"count={count}")`。
-空串的 `println` 只输出换行；当前实现收到空对象引用时直接返回。
+`Text` 同时接受静态 `CStr` 和拥有型 `String`。字节长度显式传给平台写出函数，因此嵌入 NUL
+不会被标准输出截断。共享写出逻辑处理短写；错误或零进展会释放临时缓冲并中止，不会静默
+丢弃尾部或无限循环。该接口当前不返回可恢复错误。
 
-## 编码与写出
+## 平台写出
 
-String 的内部 UTF-16 数据先经 `writeUtf8` 转为 UTF-8，再调用宿主 `write`。
-这是显式的编码边界，不能把 `String.byteLength()` 当作实际输出字节数。
-模块使用标准输出文件描述符，直接调用 `write`，不经过 libc `FILE` 缓冲。
+字符串和 `io` 的共享逻辑由 Novella 编写；只有最外层写出使用平台 ABI：Linux 直接 syscall，
+macOS 经 libSystem 的 `write`，Windows 控制台使用 `WriteConsoleW`、重定向句柄使用
+`WriteFile`。Windows 控制台路径将 UTF-8 转为 UTF-16，重定向输出则保留 UTF-8 字节。
+宿主控制台显示效果仍受终端自身配置影响。
 
-实现会处理短写，继续写出尚未完成的尾部。写出出错或不再取得进展时，
-当前策略是释放临时存储并中止，避免静默丢数据或无限循环。
-这不等于已经提供返回错误对象、可重试 I/O 或异常捕获接口。
+裸机没有标准输出设备，不能仅凭 `println` 获得串口或终端。裸机程序必须自行提供输出硬件
+和平台实现。
 
-## 运行时与平台限制
+## 拥有型句柄
 
-`@no_std` 禁止导入本模块，不能在裸机上仅靠写 `println` 获得终端设备。
-裸机输出需要调用者提供串口、控制台等平台实现，并清楚处理其 ABI 和硬件访问前提。
-`runtime=none` 同样不适合依赖托管字符串和分配的标准输出路径。
+`std:io/handle` 提供 `Handle`、`stdin()`、`stdout()`、`stderr()`、`read(maximum)`、
+`readToEnd()`、`writeAll(bytes)`、`writeText(text)` 和 `close()`。句柄为共享托管对象，
+关闭会让别名一起失效；析构只关闭一次。读写失败以 `Result<_, i32>` 返回。
 
-宿主程序写 `@no_std` 后自行声明 `extern putchar`，与导入 `std:io` 是不同路径；
-它依旧依赖外部符号和系统链接，不能据此宣称二进制没有 libc 依赖。
+从原始描述符构造 `Handle` 的 `fromRaw` 是 unsafe：调用方必须把句柄所有权转交给它，
+并保证外部不再关闭或替换该描述符。
 
-## 哪些接口目前不存在
-
-本模块当前没有 stdin 读取、文件句柄、目录遍历、stderr 公共包装或网络连接 API。
-不要从模块名称推断它们已经存在。若项目需要外部 I/O，先设计明确的 FFI 边界，
-或把新增标准库能力连同错误模型、平台实现和原生回归一起实现。
-
-排查输出问题时，分别核对字符串内容、编码长度、进程退出状态及宿主写出行为。
-不要只看到可执行文件生成成功就判断输出已经正确。
+错误码常量位于 `std:io/error`。高层模块返回错误值而不静默吞掉系统错误；具体系统调用和
+平台覆盖以[标准库平台矩阵](../compiler/status.md)为准。

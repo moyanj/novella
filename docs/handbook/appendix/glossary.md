@@ -19,7 +19,8 @@
 | Span | 源码中以字节偏移表示的位置范围 | [架构](../compiler/contributing.md) |
 | trait | 由显式实现满足的能力与关联类型契约 | [trait](../language/generics.md) |
 | unsafe | 由程序员承担额外安全前提的操作上下文/函数契约 | [unsafe](../reference/unsafe.md) |
-| UTF-16 码元 | String 索引与切片使用的基本单位 | [String](../library/string.md) |
+| UTF-8 字节 | `String.length()`、下标和切片偏移使用的单位 | [String](../library/string.md) |
+| Unicode 标量值 | `String.charCount()` 统计的值；不等于字素簇 | [String](../library/string.md) |
 | weak | 不使对象保持存活的弱引用关系 | [内存](../language/memory.md) |
 | 单态化 | 为具体类型实参生成泛型实例 | [泛型](../language/generics.md) |
 | 见证 | 动态值或能力调用使用的实现与方法信息 | [trait](../language/generics.md) |
@@ -37,5 +38,5 @@ struct 不是天然免除托管字段清理的裸字节，class 也不是任意�
 **标准库层级、runtime 与 target**分别描述允许导入的模块、运行时能力和机器平台。
 `no_std`、`runtime=none` 与裸机不能互相替换。
 
-**字符、码元和字节**在字符串 API 中对应不同计量方式。
-界面光标、UTF-16 存储和 UTF-8 系统输出的单位应在接口边界写清楚。
+**UTF-8 字节、Unicode 标量值和字素簇**是不同计量单位。
+Novella 的 String 长度与索引使用 UTF-8 字节；`charCount()` 统计标量值，不做字素簇切分。

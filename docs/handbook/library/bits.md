@@ -1,6 +1,6 @@
-# std:bits：位运算
+# `std:core/bits`：位运算
 
-`std:bits` 属于 core 层，使用固定的 `u64` 值和 `u32` 计数或位移量。
+`std:core/bits` 属于 core 层，使用固定的 `u64` 值和 `u32` 计数或位移量。
 接口没有堆分配与宿主系统依赖，适合位集合、编码字段和底层状态检查。
 它不自动替调用者决定一个协议字段的字节序。
 
@@ -14,7 +14,7 @@
 | `isPowerOfTwo` | `(u64) -> boolean` | 零不是二的幂 |
 
 ```text
-from "std:bits" import popcount, isPowerOfTwo;
+from "std:core/bits" import popcount, isPowerOfTwo;
 
 func main() -> int {
     let flags: u64 = 0b1010;
@@ -35,7 +35,7 @@ func main() -> int {
 位移归零时直接返回原值，避免执行等于整个位宽的实际移位操作。
 
 ```text
-from "std:bits" import rotateLeft, rotateRight;
+from "std:core/bits" import rotateLeft, rotateRight;
 
 func main() -> int {
     let original: u64 = 0x1234;

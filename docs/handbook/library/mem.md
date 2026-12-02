@@ -1,6 +1,6 @@
-# std:mem：原始字节区间
+# `std:core/mem`：原始字节区间
 
-`std:mem` 属于 core 层，提供不分配的字节算法。
+`std:core/mem` 属于 core 层，提供不分配的字节算法。
 所有接口都是 `pub unsafe func`，长度单位统一为字节，类型为 `usize`。
 模块不检查指针来自何处，也不拥有调用者的存储。
 
@@ -19,7 +19,7 @@
 ## 从本地数组建立有效区间
 
 ```text
-from "std:mem" import copy, compare;
+from "std:core/mem" import copy, compare;
 
 func main() -> int {
     let source: u8[3] = [1, 2, 3];

@@ -1,6 +1,6 @@
-# std:math：数值工具
+# `std:core/math`：数值工具
 
-`std:math` 属于 core 层。整数工具跨当前目标可用，浮点函数与常量通过
+`std:core/math` 属于 core 层。整数工具跨当前目标可用，浮点函数与常量通过
 `@cfg(target_has_float)` 裁剪。它由 Novella 实现，不以“接口名字类似数学库”承诺完整 libm 兼容。
 
 ## 整数函数
@@ -12,7 +12,7 @@
 | `max` | `(i64, i64) -> i64` | 较大值 |
 
 ```text
-from "std:math" import abs, min, max;
+from "std:core/math" import abs, min, max;
 
 func main() -> int {
     let value: i64 = -7;
@@ -39,7 +39,7 @@ func main() -> int {
 | `sqrt` | `(f64) -> f64` | 平方根近似实现，含特殊值处理 |
 
 ```text
-from "std:math" import floor, ceil, round, sqrt;
+from "std:core/math" import floor, ceil, round, sqrt;
 
 func main() -> int {
     let value: f64 = -2.5;

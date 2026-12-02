@@ -56,8 +56,8 @@ novella compile repro.nov -o repro
 
 ### 字符串长度看起来不同
 
-区分 UTF-16 码元数、存储字节数、合并代理对计数和 UTF-8 输出字节数。
-`byteLength()` 当前返回内部存储大小。见[String 参考](../library/string.md)。
+`String.length()` 与 `byteLength()` 都是 UTF-8 字节数；`charCount()` 统计 Unicode 标量值，
+不是字素簇。切片下标按字节解释，且必须位于 UTF-8 字符边界。见[String 参考](../library/string.md)。
 
 ### unsafe 函数体仍要求 unsafe 块
 

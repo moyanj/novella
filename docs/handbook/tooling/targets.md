@@ -5,11 +5,20 @@
 | 目标 | 默认 runtime | 默认代码模型 | 浮点 |
 | --- | --- | --- | --- |
 | `x86_64-unknown-linux-gnu` | `managed` | `small` | 允许 |
+| `aarch64-unknown-linux-gnu` | `managed` | `small` | 允许 |
+| `x86_64-pc-windows-gnu` | `managed` | `small` | 允许 |
+| `aarch64-pc-windows-msvc` | `managed` | `small` | 允许 |
+| `x86_64-apple-darwin` | `managed` | `small` | 允许 |
+| `aarch64-apple-darwin` | `managed` | `small` | 允许 |
 | `x86_64-unknown-none-elf` | `none` | `kernel` | 禁用 |
 
 目标描述是配置事实源，由 `TargetSpec::validate` 校验。
 选择优先级为 CLI `--target`、清单 `build.target`、默认内置目标。
 `--target-os`、`--target-arch` 和 `--target-family` 不是后端切换捷径，必须与实际目标一致。
+六个宿主目标均可发射对应架构和对象格式；交叉链接仍需匹配的链接器、系统库和 SDK/sysroot。
+Linux ARM64 可使用目标工具链（例如 `aarch64-linux-gnu-gcc`）完成交叉链接。标准库 API
+覆盖范围与对象发射范围不同，Windows/macOS 的文件、网络和进程后端仍待移植，见
+[实现边界](../compiler/status.md)。
 
 ## 先发射裸机对象
 

@@ -40,10 +40,11 @@ Novella 以 ARC 管理托管对象。不要把它当作 tracing GC，也不要�
 
 ## 字符串和容器
 
-单引号同样表示字符串，`String` 内部为 UTF-16。
-`length()`、`charCount()`、`byteLength()` 对应不同单位；
-数组没有一个可以从其他语言照搬的通用 `.length` 属性。
-当前不要假定存在成熟的 `List`、`Map`、文件或网络模块。
+单引号同样表示字符串。普通 / raw 字面量是带末尾 NUL 的静态 UTF-8 `CStr`，可安全使用；
+需要拥有型文本时调用 `String.fromLiteral()`。`String.length()` 和 `byteLength()` 返回字节数，
+`charCount()` 统计 Unicode 标量值；切片要求字节偏移落在 UTF-8 字符边界。
+标准库已有 `Vector`、`Map`、`Set`、文件系统、环境、网络和进程模块，但各平台后端覆盖不同，
+应先查[标准库总览](../language/stdlib.md)与[实现边界](../compiler/status.md)。
 
 ## 异常、异步与资源块
 
@@ -53,7 +54,8 @@ Novella 以 ARC 管理托管对象。不要把它当作 tracing GC，也不要�
 
 ## 导入
 
-模块用 `from "helper" import name;` 或命名空间导入。
+模块用 `from "helper" import name;` 或命名空间导入。标准库路径包含分层目录，例如
+`std:core/math`、`std:alloc/string`，不再使用旧的平铺 `std:math` / `std:string` 路径。
 本地路径不写点路径段；标准库用 `std:`，父目录用 `super:`，项目根用 `@:`。
 类型和 unsafe 标记随导入保留，不因换一个本地名字就改变语义。
 

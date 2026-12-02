@@ -9,9 +9,9 @@
 ## 两种导入
 
 ```text
-from "std:math" import abs;
-from "std:math" import abs as magnitude;
-import "std:math";
+from "std:core/math" import abs;
+from "std:core/math" import abs as magnitude;
+import "std:core/math";
 ```
 
 具名导入把公开名字引入本地，可用 `as` 改名。
@@ -26,7 +26,7 @@ import "std:math";
 | `"detail/arithmetic"` | 当前目录下的子路径 |
 | `"super:arithmetic"` | 当前模块目录的父目录 |
 | `"@:src/arithmetic"` | 最近 `nov.toml` 所在项目根 |
-| `"std:math"` | 配置的标准库根 |
+| `"std:core/math"` | 配置的标准库根下的 core 数学模块 |
 
 模块路径按 `/` 分段，不允许空段或 `.`、`..` 段。
 路径别名前缀用一个 `:` 与路径分隔，路径内部不能继续用 `:` 代替 `/`。

@@ -1,4 +1,4 @@
-# std:algorithm：泛型区间算法
+# `std:core/algorithm`：泛型区间算法
 
 这个 core 层模块提供无分配的泛型遍历。
 当前数组形参不携带长度，因此所有接口接收 `items: T[]` 与 `length: usize`，
@@ -22,7 +22,7 @@
 ## fold 示例
 
 ```text
-from "std:algorithm" import fold, count;
+from "std:core/algorithm" import fold, count;
 
 func add(total: i32, value: i32) -> i32 { return total + value; }
 func positive(value: i32) -> boolean { return value > 0; }

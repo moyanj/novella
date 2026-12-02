@@ -209,8 +209,8 @@ if (p == null) { }             // 判空与指针比较是安全操作
 
 ### 环境要求
 
-- 编译器开发与完整系统 std 主要在 Linux x86-64 验证；另支持 ARM64 Linux，
-  Windows/macOS 的 x86-64/ARM64 对象生成与部分系统 std，覆盖见 `std/README.md`
+- 编译器开发环境以 Linux x86-64 为主；原生对象发射支持 Linux、Windows、macOS × x86_64/AArch64，
+  系统 std 后端覆盖因平台而异，详见 `std/README.md`
 - Rust 稳定工具链（edition 2024）
 - LLVM 23.1（以动态库方式加载，需开发头文件）
 - `clang`（宿主链接驱动）；裸机目标另需 `ld.lld`

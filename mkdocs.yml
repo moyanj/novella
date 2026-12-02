@@ -91,6 +91,7 @@ nav:
       - 分层与概览: language/stdlib.md
       - 字符串: library/string.md
       - 标准输出: library/io.md
+      - 系统模块与容器: library/system.md
       - 数学: library/math.md
       - 位运算: library/bits.md
       - 原始内存: library/mem.md
