@@ -20,6 +20,15 @@
 普通入口默认使用 `std:site` 重导出的 `CStr`、`Text`、`String`、`string`、`print` 与
 `println`。显式导入仍可用于限定来源或控制 `@no_std` 环境中的依赖。
 
+模块级接口与示例分布在下列页面：
+[文本原语](../library/text-core.md)、[字符串](../library/string.md)、
+[可选值与错误](../library/option-result.md)、[字节与宽字符](../library/bytes.md)、
+[容器](../library/collections.md)、[路径与解析](../library/path-convert.md)、
+[标准输出](../library/io.md)、[文件、进程与网络](../library/system.md)、
+[数学](../library/math.md)、[位运算](../library/bits.md)、[原始内存](../library/mem.md)、
+[区间算法](../library/algorithm.md)、[系统边界](../library/sys.md)、
+[外部声明](../library/ffi.md)、[默认环境](../library/site.md)。
+
 ## UTF-8 文本
 
 普通和 raw 字符串字面量是静态、只读的 `CStr`，数据使用 UTF-8，末尾附加 NUL，
@@ -53,7 +62,7 @@ func main() -> int {
 标准库优先由 Novella 实现算法、缓冲区、解析、转码和错误处理。Linux 的多项系统能力
 直接使用 syscall；macOS 通过 libSystem 的稳定 ABI；Windows 使用 Win32。网络、进程和
 文件等后端覆盖并不完全相同，不能仅凭模块存在就推断所有操作系统都已支持，见
-[实现边界](../compiler/status.md)与[系统模块](../library/system.md)。
+[实现边界](../compiler/status.md)与[文件、进程与网络](../library/system.md)。
 
 core 不分配、不访问 OS；alloc 需要托管运行时；std 需要宿主环境。`unsafe` 接口的
 内存前提仍由调用方负责，安全字面量与安全的高层字符串 API 无需 `unsafe`。

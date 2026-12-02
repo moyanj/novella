@@ -66,4 +66,5 @@ func main() -> int {
 
 需要静态无分配文本时直接使用 `CStr`。涉及外部指针时，应优先在安全边界处验证长度和
 UTF-8，再构造 `String`；`fromUtf8` / `fromCString` 因需要读取调用方提供的指针而声明为
-unsafe。更多字面量和编码规则见[词法与字面量](../reference/lexical.md)。
+unsafe。`Text` 协议、`CStr` 安全方法与严格 UTF-8 检查见[文本原语](text-core.md)；
+更多字面量和编码规则见[词法与字面量](../reference/lexical.md)。

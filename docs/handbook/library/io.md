@@ -2,6 +2,7 @@
 
 `std:io` 属于 std 层。它提供标准输出、拥有型 I/O 句柄和错误码；文件操作另见
 [`std:fs`](system.md#files-and-paths)，网络流见[`std:net`](system.md#network-time-random)。
+写出路径的平台实现与错误码域见[系统边界](sys.md)。
 
 ## 标准输出
 
@@ -37,12 +38,34 @@ macOS 经 libSystem 的 `write`，Windows 控制台使用 `WriteConsoleW`、重�
 
 ## 拥有型句柄
 
-`std:io/handle` 提供 `Handle`、`stdin()`、`stdout()`、`stderr()`、`read(maximum)`、
-`readToEnd()`、`writeAll(bytes)`、`writeText(text)` 和 `close()`。句柄为共享托管对象，
-关闭会让别名一起失效；析构只关闭一次。读写失败以 `Result<_, i32>` 返回。
+`std:io/handle` 提供唯一拥有文件描述符的共享对象；关闭会让所有别名一起失效，析构只关闭一次。
+
+| 接口 | 返回 | 说明 |
+| --- | --- | --- |
+| `stdin()` / `stdout()` / `stderr()` | `Result<Handle, i32>` | 复制标准流描述符并接管所有权 |
+| `duplicate(number)` | `Result<Handle, i32>` | 复制任意描述符 |
+| `Handle.fromRaw(number, socket)` | `Handle` | unsafe：转移一个独占描述符 |
+| `rawFd()` / `isClosed()` | `i32` / `boolean` | 查看描述符号与关闭状态 |
+| `read(maximum)` / `readToEnd()` | `Result<Bytes, i32>` | 读取最多指定字节数，或读到 EOF |
+| `writeAll(bytes)` / `writeText(text)` | `Result<usize, i32>` | 处理短写直到全部写出 |
+| `close()` | `Result<boolean, i32>` | 幂等关闭；已关闭时返回成功 |
 
 从原始描述符构造 `Handle` 的 `fromRaw` 是 unsafe：调用方必须把句柄所有权转交给它，
 并保证外部不再关闭或替换该描述符。
 
-错误码常量位于 `std:io/error`。高层模块返回错误值而不静默吞掉系统错误；具体系统调用和
-平台覆盖以[标准库平台矩阵](../compiler/status.md)为准。
+## 错误码
+
+`std:io/error` 把平台错误映射为稳定常量，`Result<T, i32>` 中的错误值即可与它们比较。
+
+| 常量 | 值 | 常量 | 值 |
+| --- | --- | --- | --- |
+| `NOT_FOUND` | `2` | `INVALID_INPUT` | `22` |
+| `INTERRUPTED` | `4` | `INVALID_UTF8` | `84` |
+| `IO_ERROR` | `5` | `DATAGRAM_TOO_LARGE` | `90` |
+| `CLOSED_HANDLE` | `9` | `TIMED_OUT` | `110` |
+| `WOULD_BLOCK` | `11` | `CONNECTION_REFUSED` | `111` |
+| `PERMISSION_DENIED` | `13` | `ALREADY_EXISTS` | `17` |
+
+DNS 失败使用保留域，`isDnsError(code)` 判断该值是否属于 DNS 错误而不是普通 errno。
+高层模块返回错误值而不静默吞掉系统错误；具体系统调用和平台覆盖以
+[标准库平台矩阵](../compiler/status.md)为准。
