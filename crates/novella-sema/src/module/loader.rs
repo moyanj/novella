@@ -172,6 +172,14 @@ pub(crate) fn load_modules(
             true
         });
         if id == 0
+            && let Some(std_root) = &options.std_root
+        {
+            let cstr = std_root.join("core/cstr.nov");
+            if loader.exists(&cstr) {
+                worklist.push((cstr.clone(), loader.module_key(&cstr)));
+            }
+        }
+        if id == 0
             && !no_std
             && let Some(std_root) = &options.std_root
         {

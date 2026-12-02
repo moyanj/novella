@@ -1,0 +1,22 @@
+// 单调时钟与 Unix 时间分开；所有时间值均明确标注单位。
+from "std:alloc/result" import Result, ok, err;
+from "std:sys/host" import novella_host_clock, novella_host_sleep;
+
+pri func clock(monotonic: i32) -> Result<u64, i32> {
+    let nanos: u64 = 0;
+    unsafe {
+        let result = novella_host_clock(monotonic, &nanos);
+        if (result < 0) { return err<u64, i32>((-result) as i32); }
+    }
+    return ok<u64, i32>(nanos);
+}
+
+pub func monotonicNanos() -> Result<u64, i32> { return clock(1); }
+pub func unixNanos() -> Result<u64, i32> { return clock(0); }
+pub func sleepMillis(millis: u64) -> Result<boolean, i32> {
+    unsafe {
+        let result = novella_host_sleep(millis);
+        if (result < 0) { return err<boolean, i32>((-result) as i32); }
+    }
+    return ok<boolean, i32>(true);
+}

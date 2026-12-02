@@ -1,0 +1,28 @@
+// 用法：tcp-client <host> <port>；写入消息并关闭写方向，读取对端直到 EOF。
+from "std:env" import args;
+from "std:convert" import parseUnsigned;
+from "std:net" import TcpStream;
+from "std:io/handle" import stdout;
+
+func main() -> int {
+    let arguments = args();
+    if (arguments.isErr()) { return 1; }
+    let values = arguments.unwrap();
+    if (values.length() != 3) { println("用法：tcp-client <host> <port>"); return 2; }
+    let parsed = parseUnsigned(values.get(2).unwrap(), 10);
+    if (parsed.isErr()) { println("端口不是十进制整数"); return 3; }
+    let port = parsed.unwrap();
+    if (port == 0 or port > 65535) { println("端口必须在 1..65535 范围"); return 3; }
+    let opened = TcpStream.connect(values.get(1).unwrap(), port as u16);
+    if (opened.isErr()) { println(f"连接失败，错误码 {opened.unwrapErr()}"); return 4; }
+    let stream = opened.unwrap();
+    if (stream.setTimeoutMillis(5000).isErr()) { return 5; }
+    if (stream.writeText("hello, 世界\n").isErr()) { return 6; }
+    if (stream.shutdownWrite().isErr()) { return 7; }
+    let response = stream.readToEnd();
+    if (response.isErr()) { return 8; }
+    let output = stdout();
+    if (output.isErr()) { return 9; }
+    if (output.unwrap().writeAll(response.unwrap()).isErr()) { return 10; }
+    return 0;
+}

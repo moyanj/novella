@@ -1,0 +1,38 @@
+// 可恢复错误通过 Result 显式传播；两条分支均不伪造另一分支的泛型值。
+from "std:alloc/option" import Option, some, none;
+
+pub struct Result<T, E> {
+    pri value: Option<T>;
+    pri error: Option<E>;
+
+    pub func isOk(self) -> boolean { return this.value.isSome(); }
+    pub func isErr(self) -> boolean { return this.error.isSome(); }
+    pub func ok(self) -> Option<T> { return this.value; }
+    pub func err(self) -> Option<E> { return this.error; }
+    pub func unwrap(self) -> T { return this.value.unwrap(); }
+    pub func unwrapErr(self) -> E { return this.error.unwrap(); }
+    pub func unwrapOr(self, fallback: T) -> T { return this.value.unwrapOr(fallback); }
+
+    pub func map<U>(self, convert: func (T) -> U) -> Result<U, E> {
+        if (this.value.isSome()) { return ok<U, E>(convert(this.value.unwrap())); }
+        return err<U, E>(this.error.unwrap());
+    }
+
+    pub func mapErr<F>(self, convert: func (E) -> F) -> Result<T, F> {
+        if (this.error.isSome()) { return err<T, F>(convert(this.error.unwrap())); }
+        return ok<T, F>(this.value.unwrap());
+    }
+
+    pub func andThen<U>(self, convert: func (T) -> Result<U, E>) -> Result<U, E> {
+        if (this.value.isSome()) { return convert(this.value.unwrap()); }
+        return err<U, E>(this.error.unwrap());
+    }
+}
+
+pub func ok<T, E>(value: T) -> Result<T, E> {
+    return Result<T, E>{value: some<T>(value), error: none<E>()};
+}
+
+pub func err<T, E>(error: E) -> Result<T, E> {
+    return Result<T, E>{value: none<T>(), error: some<E>(error)};
+}

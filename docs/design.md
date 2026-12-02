@@ -186,7 +186,7 @@ std 层导入与 `std:exception` 报错。
 依赖模块不能声明此指令；指令不接受参数，不能修饰声明或指令块。
 
 `@no_alloc;` 是更强的一档：它隐含 `@no_std;` 的全部语义，并额外拒绝 alloc 层模块，
-导入范围只剩 core 层（`std:math`、`std:mem`、`std:bits`）。同样只能在入口模块声明一次、
+导入范围只剩 core 层（`std:core/math`、`std:core/mem`、`std:core/bits`）。同样只能在入口模块声明一次、
 不接受参数、不能修饰声明或指令块；它与 `@no_std;` 同时出现合法，重复声明同一指令报错。
 该指令只约束标准库分层导入，不改变目标启动代码、`--runtime` 的托管对象能力或显式 `extern`。
 
@@ -198,9 +198,10 @@ func main() -> int {
 }
 ```
 
-未导入 `std:string` 时没有默认的 `String` / `string`（`@no_alloc;` 下必然如此）：普通和 raw
-字符串字面量降为只读 UTF-16 静态指针，f-string 报错。显式导入 `std:string`（alloc 层，需托管运行时）后，字面量与 f-string
-的行为和常规模式一致。字节字面量 `b"..."` 仍按 `u8[N]` 做语义检查（`N` 为解码后字节数）。
+未导入 `std:alloc/string` 时没有默认的 `String` / `string`（`@no_alloc;` 下必然如此）：普通和 raw
+字符串字面量为 core 层的安全 `CStr`，包含静态只读 UTF-8 数据和长度，末尾附加零；f-string 报错。
+显式导入 `std:alloc/string`（alloc 层，需托管运行时）后可用 f-string 或 `String.fromLiteral()` 转换，
+普通字面量不隐式转换为 String。字节字面量 `b"..."` 仍按 `u8[N]` 做语义检查（`N` 为解码后字节数）。
 `@no_std` 只关闭默认环境与 std 层模块，不改变目标平台的启动代码、C 链接驱动或显式用户
 `extern` 声明；分层列表见 [std/README.md](../std/README.md)。
 
@@ -598,7 +599,7 @@ class 和 struct 可声明带 `__` 前缀的实例魔法方法；`__xxx__` 形�
 - 复合赋值先定位并读取旧值，再求右值；优先使用对应 `__i*` 方法，不存在时按二元派发。将结果写回原槽位，结果必须可赋给左值类型。后缀方法也把返回值写回，但整个后缀表达式的结果是更新前的值。
 - 下标读写是两个独立协议：`func __getitem(self, index: I) -> T` 提供读取，`func __setitem(self, index: I, value: T)` 提供写入。`value[i] = x` 只调用 setter，赋值表达式的结果是写入值。复合赋值及后缀自增、自减先调用 getter，计算后再调用 setter，要求读写方法的键和值类型分别一致。基座和键都只求值一次；自定义下标没有可取的地址。内建数组、指针和元组的下标规则不变。
 - `===` / `!==`、与 `null` 字面量的相等比较、短路运算、普通赋值本身、取址、指针解引用、调用和转换不参与重载。普通赋值仍先求右值。
-- 标准库 `String` 通过 `__add`、`__eq`、`__getitem` 提供拼接、内容相等和 UTF-16 码元下标；仍接受整数下标，`===` / `!==` 比较引用身份。`concat`、`equals`、`codeUnitAt` 保留。
+- 标准库 `String` 通过 `__add`、`__eq`、`__getitem` 提供拼接、内容相等和 UTF-8 字节下标；仍接受整数下标，`===` / `!==` 比较引用身份。`concat`、`equals`、`codeUnitAt` 保留。切片起止必须为 UTF-8 边界。
 
 > **`as` 的优先级**（已确认：低绑式）：位于「加减」之后、「移位」之前——
 > 低于算术、高于关系比较，与 TS 观感一致：

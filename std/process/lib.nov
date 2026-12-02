@@ -1,0 +1,188 @@
+// Command 直接传 argv 给 posix_spawnp；不隐式调用 shell，不拼接或重解释参数。
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/string" import String;
+from "std:alloc/result" import Result, ok, err;
+from "std:alloc/option" import Option, some, none;
+from "std:collections/vector" import Vector;
+from "std:core/cstr" import Text;
+from "std:core/mem" import sizeOf;
+from "std:sys/ffi" import novella_rt_malloc, novella_rt_free, novella_rt_abort;
+from "std:sys/text" import cText, cBytes;
+from "std:sys/host" import novella_host_spawn, novella_host_wait, novella_host_kill, novella_host_pid, novella_host_pipe, novella_host_ready, novella_host_close;
+from "std:io/handle" import Handle;
+
+pub struct ExitStatus {
+    // 正常退出为 0..255；信号终止时 code=-1，signal 为实际信号编号。
+    pub code: i32;
+    pub signal: i32;
+    pub func success(self) -> boolean { return this.code == 0 and this.signal == 0; }
+}
+
+pri func decodeStatus(raw: i32) -> ExitStatus {
+    let signal = raw & 127;
+    if (signal != 0) { return ExitStatus{code: -1, signal: signal}; }
+    return ExitStatus{code: (raw >> 8) & 255, signal: 0};
+}
+
+pub func id() -> u32 { unsafe { return novella_host_pid() as u32; } }
+
+// 与 Rust Child 一致，丢弃句柄不会自动等待或杀死子进程；调用方必须 wait 回收。
+pub class Child {
+    pri pid: i32;
+    pri status: Option<ExitStatus>;
+    pri func __init(self, pid: i32) { this.pid = pid; this.status = none<ExitStatus>(); }
+    pub func id(self) -> u32 { return this.pid as u32; }
+    pub func tryWait(self) -> Result<Option<ExitStatus>, i32> {
+        if (this.status.isSome()) { return ok<Option<ExitStatus>, i32>(this.status); }
+        let raw: i32 = 0;
+        unsafe {
+            let result = novella_host_wait(this.pid, 1, &raw);
+            if (result < 0) { return err<Option<ExitStatus>, i32>((-result) as i32); }
+            if (result == 0) { return ok<Option<ExitStatus>, i32>(none<ExitStatus>()); }
+        }
+        this.status = some<ExitStatus>(decodeStatus(raw));
+        return ok<Option<ExitStatus>, i32>(this.status);
+    }
+    pub func wait(self) -> Result<ExitStatus, i32> {
+        if (this.status.isSome()) { return ok<ExitStatus, i32>(this.status.unwrap()); }
+        let raw: i32 = 0;
+        unsafe {
+            let result = novella_host_wait(this.pid, 0, &raw);
+            if (result < 0) { return err<ExitStatus, i32>((-result) as i32); }
+        }
+        let status = decodeStatus(raw);
+        this.status = some<ExitStatus>(status);
+        return ok<ExitStatus, i32>(status);
+    }
+    pub func kill(self) -> Result<boolean, i32> {
+        if (this.status.isSome()) { return err<boolean, i32>(3); }
+        unsafe {
+            let result = novella_host_kill(this.pid);
+            if (result < 0) { return err<boolean, i32>((-result) as i32); }
+        }
+        return ok<boolean, i32>(true);
+    }
+}
+
+pub struct Output {
+    pub status: ExitStatus;
+    pub stdout: Bytes;
+    pub stderr: Bytes;
+}
+
+pub class Command {
+    pri arguments: Vector<Bytes>;
+    pri directory: Bytes;
+    pri func __init(self, program: Bytes) {
+        this.arguments = new Vector<Bytes>();
+        this.arguments.push(program);
+        this.directory = null;
+    }
+    pub static func create<T: Text>(program: T) -> Result<Command, i32> {
+        return Command.fromBytes(Bytes.fromText(program));
+    }
+    pub static func fromBytes(program: Bytes) -> Result<Command, i32> {
+        if (program.isEmpty()) { return err<Command, i32>(22); }
+        let encoded = cBytes(program);
+        if (encoded.isErr()) { return err<Command, i32>(encoded.unwrapErr()); }
+        return ok<Command, i32>(new Command(encoded.unwrap()));
+    }
+    pub func arg<T: Text>(self, value: T) -> Result<boolean, i32> {
+        return this.argBytes(Bytes.fromText(value));
+    }
+    pub func argBytes(self, value: Bytes) -> Result<boolean, i32> {
+        let encoded = cBytes(value);
+        if (encoded.isErr()) { return err<boolean, i32>(encoded.unwrapErr()); }
+        this.arguments.push(encoded.unwrap());
+        return ok<boolean, i32>(true);
+    }
+    pub func currentDir<T: Text>(self, path: T) -> Result<boolean, i32> {
+        let encoded = cText(path);
+        if (encoded.isErr()) { return err<boolean, i32>(encoded.unwrapErr()); }
+        this.directory = encoded.unwrap();
+        return ok<boolean, i32>(true);
+    }
+    // argv 指针仅借用 arguments 持有的 NUL 缓冲，直到同步命令完全结束后才释放。
+    pri unsafe func invoke(self, stdout: i32, stderr: i32) -> i64 {
+        unsafe {
+            let count = this.arguments.length();
+            let width = sizeOf<u8*>();
+            let limit: usize = 9223372036854775807;
+            if (count >= limit / width) { return -75; }
+            let argv = novella_rt_malloc((count + 1) * width) as u8**;
+            if (argv == null) { novella_rt_abort(); return -12; }
+            let index: usize = 0;
+            while (index < count) {
+                let argument = this.arguments.get(index).unwrap();
+                argv[index] = argument.asPointer();
+                index += 1;
+            }
+            argv[count] = null;
+            let directory: u8* = null;
+            if (this.directory != null) { directory = this.directory.asPointer(); }
+            let status = novella_host_spawn(argv, directory, stdout, stderr);
+            novella_rt_free(argv);
+            return status;
+        }
+    }
+    pub func status(self) -> Result<ExitStatus, i32> {
+        let spawned = this.spawn();
+        if (spawned.isErr()) { return err<ExitStatus, i32>(spawned.unwrapErr()); }
+        return spawned.unwrap().wait();
+    }
+    pub func output(self) -> Result<Output, i32> {
+        let first: i32[2] = [-1, -1];
+        let second: i32[2] = [-1, -1];
+        unsafe {
+            let opened = novella_host_pipe(first);
+            if (opened < 0) { return err<Output, i32>((-opened) as i32); }
+            opened = novella_host_pipe(second);
+            if (opened < 0) {
+                novella_host_close(first[0]); novella_host_close(first[1]);
+                return err<Output, i32>((-opened) as i32);
+            }
+            let spawned = this.invoke(first[1], second[1]);
+            novella_host_close(first[1]); novella_host_close(second[1]);
+            let stdout = Handle.fromRaw(first[0], 0);
+            let stderr = Handle.fromRaw(second[0], 0);
+            if (spawned < 0) { return err<Output, i32>((-spawned) as i32); }
+            let child = new Child(spawned as i32);
+            let streams: Handle[2] = [stdout, stderr];
+            let outputs: Bytes[2] = [new Bytes(), new Bytes()];
+            let error: i32 = 0;
+            // 两路同时等待并分别累积，防止其中一条管道写满后互相等待。
+            while ((!stdout.isClosed() or !stderr.isClosed()) and error == 0) {
+                let ready = novella_host_ready(stdout.rawFd(), stderr.rawFd());
+                if (ready < 0) { error = (-ready) as i32; break; }
+                let index: usize = 0;
+                while (index < 2 and error == 0) {
+                    if ((ready & ((1 as i64) << index)) != 0) {
+                        let part = streams[index].read(8192);
+                        if (part.isErr()) { error = part.unwrapErr(); }
+                        else {
+                            let bytes = part.unwrap();
+                            if (bytes.isEmpty()) {
+                                let closed = streams[index].close();
+                                if (closed.isErr()) { error = closed.unwrapErr(); }
+                            } else { outputs[index].extend(bytes); }
+                        }
+                    }
+                    index += 1;
+                }
+            }
+            stdout.close(); stderr.close();
+            if (error != 0) { child.kill(); }
+            let status = child.wait();
+            if (error != 0) { return err<Output, i32>(error); }
+            if (status.isErr()) { return err<Output, i32>(status.unwrapErr()); }
+            return ok<Output, i32>(Output{status: status.unwrap(), stdout: outputs[0], stderr: outputs[1]});
+        }
+    }
+    pub func spawn(self) -> Result<Child, i32> {
+        unsafe {
+            let result = this.invoke(-1, -1);
+            if (result < 0) { return err<Child, i32>((-result) as i32); }
+            return ok<Child, i32>(new Child(result as i32));
+        }
+    }
+}

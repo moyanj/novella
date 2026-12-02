@@ -2,6 +2,17 @@
 // unsafe 契约：调用方保证源区间可读、目标区间可写，并满足各接口的重叠限制。
 // len 为 0 时允许空指针，且不访问内存。
 
+// 利用目标布局中相邻元素的字节距离取大小，不读取未初始化值。
+pub func sizeOf<T>() -> usize {
+    let slots: T[2];
+    unsafe {
+        let begin = &slots as T*;
+        let first = begin as u8*;
+        let second = (begin + 1) as u8*;
+        return (second - first) as usize;
+    }
+}
+
 // 复制不重叠的区间；允许源和目标相同。
 pub unsafe func copy(dst: u8*, src: u8*, len: usize) {
     let index: usize = 0;

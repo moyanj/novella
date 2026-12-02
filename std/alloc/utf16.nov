@@ -1,0 +1,79 @@
+// OS 宽字符边界；公开文本仍为 UTF-8。严格拒绝孤立代理项和内嵌 NUL。
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/result" import Result, ok, err;
+from "std:core/cstr" import Text;
+from "std:core/utf8" import decode;
+
+pub struct WideString {
+    pri storage: Bytes;
+    pub func length(self) -> usize { return this.storage.length() / 2 - 1; }
+    // 指针仅在对象存活期间有效；调用方不得写入或释放存储。
+    pub unsafe func asPointer(self) -> u16* { unsafe { return this.storage.asPointer() as u16*; } }
+}
+
+pri func appendUnit(bytes: Bytes, value: u32) {
+    bytes.push((value & 255) as u8);
+    bytes.push((value >> 8) as u8);
+}
+
+pub func toWide<T: Text>(text: T) -> Result<WideString, i32> { return encode(text, true); }
+
+// 显式长度的宽字符输出允许内嵌 NUL；仅以 NUL 终止的 OS 名称才需拒绝它。
+pub func toWideUnits<T: Text>(text: T) -> Result<WideString, i32> { return encode(text, false); }
+
+pri func encode<T: Text>(text: T, rejectNul: boolean) -> Result<WideString, i32> {
+    let source = Bytes.fromText(text);
+    let output = new Bytes();
+    let offset: usize = 0;
+    unsafe {
+        while (offset < source.length()) {
+            let scalar = decode(source.asPointer() + offset, source.length() - offset);
+            if (!scalar.valid) { return err<WideString, i32>(84); }
+            let code = scalar.codepoint;
+            if (code == 0 and rejectNul) { return err<WideString, i32>(22); }
+            if (code < 65536) { appendUnit(output, code); }
+            else {
+                code -= 65536;
+                appendUnit(output, 55296 + (code >> 10));
+                appendUnit(output, 56320 + (code & 1023));
+            }
+            offset += scalar.width;
+        }
+    }
+    appendUnit(output, 0);
+    return ok<WideString, i32>(WideString{storage: output});
+}
+
+// units 必须指向 length 个可读 u16；不读取结尾之外的终止符。
+pub unsafe func fromWide(units: u16*, length: usize) -> Result<Bytes, i32> {
+    let output = new Bytes();
+    let index: usize = 0;
+    unsafe {
+        while (index < length) {
+            let code = units[index] as u32;
+            index += 1;
+            if (code >= 55296 and code <= 56319) {
+                if (index == length) { return err<Bytes, i32>(84); }
+                let low = units[index] as u32;
+                if (low < 56320 or low > 57343) { return err<Bytes, i32>(84); }
+                code = 65536 + ((code - 55296) << 10) + low - 56320;
+                index += 1;
+            } else if (code >= 56320 and code <= 57343) { return err<Bytes, i32>(84); }
+            if (code < 128) { output.push(code as u8); }
+            else if (code < 2048) {
+                output.push((192 | (code >> 6)) as u8);
+                output.push((128 | (code & 63)) as u8);
+            } else if (code < 65536) {
+                output.push((224 | (code >> 12)) as u8);
+                output.push((128 | ((code >> 6) & 63)) as u8);
+                output.push((128 | (code & 63)) as u8);
+            } else {
+                output.push((240 | (code >> 18)) as u8);
+                output.push((128 | ((code >> 12) & 63)) as u8);
+                output.push((128 | ((code >> 6) & 63)) as u8);
+                output.push((128 | (code & 63)) as u8);
+            }
+        }
+    }
+    return ok<Bytes, i32>(output);
+}

@@ -63,7 +63,7 @@ fn keyword_hint(text: &str) -> Option<String> {
         "struct" => "定义结构体（值语义，无继承）：`struct Point { x: int; }`",
         "trait" => "定义接口：`trait Drawable { func draw() -> void; }`",
         "type" => "定义类型别名：`type Name = int[];`",
-        "import" => "导入模块：`import \"std:math\";`",
+        "import" => "导入模块：`import \"std:core/math\";`",
         "from" => "具名导入：`from \"mod\" import a, b as c;`",
         "as" => "别名或类型转换：`import a as b` / `expr as Type`",
         "let" => "可重新赋值的变量声明",

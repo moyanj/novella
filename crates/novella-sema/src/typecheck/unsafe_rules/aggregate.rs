@@ -83,6 +83,11 @@ pub(crate) fn check_struct_init(
                     continue;
                 };
                 let mut field_def = field_def.clone();
+                super::super::member::MemberHit {
+                    info: super::super::member::MemberInfo::Field(field_def.clone()),
+                    owner: struct_key.clone(),
+                }
+                .check_visible(sema, ctx, &property.name, property.span);
                 field_def.ty = crate::ty::substitute_type_params(
                     &crate::check::fields::field_type(sema, &struct_key, &field_def.name),
                     &subst,

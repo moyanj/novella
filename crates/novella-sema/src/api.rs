@@ -290,6 +290,8 @@ pub struct SemaResult {
     pub exports: HashMap<(ModuleId, Span), String>,
     /// 由实际 std 根目录解析出的字符串名义身份；下游不得按文件名猜测。
     pub string_type: Option<TypeView>,
+    /// core 层静态字符串的名义身份，避免把用户同名 struct 当作字面量。
+    pub cstr_type: Option<TypeView>,
     /// f-string 已检查的片段；下游复用 AST，不重复词法/语法分析。
     pub fstrings: HashMap<(ModuleId, Span), Vec<FStringPart>>,
     pub declarations: crate::DeclarationIndex,

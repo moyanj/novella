@@ -40,8 +40,377 @@ fn run(program: &Path) -> Output {
     result
 }
 
+#[test]
+fn utf16_boundaries_and_windows_command_line_rules_run_natively() {
+    let temporary = tempfile::tempdir().expect("创建宽字符边界测试目录");
+    let source = r#"
+from "std:alloc/utf16" import toWide, toWideUnits, fromWide;
+from "std:sys/windows/args" import parseCommandLine;
+from "std:io/error" import isDnsError;
+func main() -> int {
+    let wide = toWide("甲😀z").unwrap();
+    if (wide.length() != 4) { return 1; }
+    unsafe {
+        if (!fromWide(wide.asPointer(), wide.length()).unwrap().toString().unwrap().equals(String.fromLiteral("甲😀z"))) { return 2; }
+        let high: u16[1] = [55296];
+        let low: u16[1] = [56320];
+        let wrong: u16[2] = [55296, 65];
+        if (fromWide(&high[0], 1).unwrapErr() != 84) { return 3; }
+        if (fromWide(&low[0], 1).unwrapErr() != 84) { return 4; }
+        if (fromWide(&wrong[0], 2).unwrapErr() != 84) { return 5; }
+        if (!fromWide(null, 0).unwrap().isEmpty()) { return 6; }
+    }
+    if (toWide("a\0b").unwrapErr() != 22 or toWide("").unwrap().length() != 0) { return 7; }
+    let explicitLength = toWideUnits("a\0😀").unwrap();
+    unsafe {
+        if (!fromWide(explicitLength.asPointer(), explicitLength.length()).unwrap().toString().unwrap().equals(String.fromLiteral("a\0😀"))) { return 18; }
+    }
+    if (!isDnsError(65537) or isDnsError(131073) or isDnsError(262200)) { return 19; }
+    let arguments = parseCommandLine("\"C:\\程序 名\\app.exe\" \"\" \"中文😀\" a\\\"b \"a\"\"b\" tail\\\\");
+    if (arguments.length() != 6) { return 8; }
+    if (!arguments.get(0).unwrap().toString().unwrap().equals(String.fromLiteral("C:\\程序 名\\app.exe"))) { return 9; }
+    if (!arguments.get(1).unwrap().isEmpty()) { return 10; }
+    if (!arguments.get(2).unwrap().toString().unwrap().equals(String.fromLiteral("中文😀"))) { return 11; }
+    if (!arguments.get(3).unwrap().toString().unwrap().equals(String.fromLiteral("a\"b"))) { return 12; }
+    if (!arguments.get(4).unwrap().toString().unwrap().equals(String.fromLiteral("a\"b"))) { return 13; }
+    if (!arguments.get(5).unwrap().toString().unwrap().equals(String.fromLiteral("tail\\\\"))) { return 14; }
+    let special = parseCommandLine("\"a b\".exe a\\\\\"b c\"");
+    if (special.length() != 2) { return 15; }
+    if (!special.get(0).unwrap().toString().unwrap().equals(String.fromLiteral("a b.exe"))) { return 16; }
+    if (!special.get(1).unwrap().toString().unwrap().equals(String.fromLiteral("a\\b c"))) { return 17; }
+    return 0;
+}
+"#;
+    for optimization in ["-O0", "-O2"] {
+        run(&compile(
+            temporary.path(),
+            "wide-boundaries",
+            source,
+            &[optimization],
+        ));
+    }
+}
+
+#[test]
+fn pointer_offsets_and_generic_layout_run_without_runtime() {
+    let temporary = tempfile::tempdir().expect("创建指针布局测试目录");
+    let program = r#"@no_alloc;
+from "std:core/mem" import sizeOf;
+struct Padded { pub byte: u8; pub word: u64; }
+func main() -> int {
+    if (sizeOf<u8>() != 1 or sizeOf<u64>() != 8) { return 1; }
+    if (sizeOf<Padded>() != 16) { return 2; }
+    let values: u64[4] = [11, 22, 33, 44];
+    unsafe {
+        let start = &values[0];
+        let end = start + 3;
+        if (*end != 44 or *(end - 2) != 22) { return 3; }
+        if (end - start != 3 or start - end != -3) { return 4; }
+        if (*(end + -1) != 33 or *(2 + start) != 33) { return 5; }
+        if ((end as u8*) - (start as u8*) != 24) { return 6; }
+        let unsigned: u8 = 255;
+        let signed: i8 = -1;
+        let space: u64[256];
+        let base = &space as u64*;
+        if ((base + unsigned) - base != 255) { return 7; }
+        if (*(end + signed) != 33) { return 8; }
+    }
+    return 0;
+}
+"#;
+    for optimization in ["-O0", "-O2"] {
+        let output = compile(
+            temporary.path(),
+            &format!("layout{optimization}"),
+            program,
+            &["--runtime", "none", optimization],
+        );
+        run(&output);
+    }
+}
+
+#[test]
+fn utf8_literals_are_safe_static_values_and_preserve_nul() {
+    let temporary = tempfile::tempdir().expect("创建安全字面量测试目录");
+    let program = r#"@no_alloc;
+const TEXT = "甲😀\0乙";
+func main() -> int {
+    if (TEXT.length() != 11 or TEXT.byteLength() != 11) { return 1; }
+    let (found, first) = TEXT.get(0);
+    if (!found or first != 231) { return 2; }
+    let (outside, ignored) = TEXT.get(11);
+    if (outside) { return 3; }
+    let (overflow, unused) = TEXT.get((-1 as isize) as usize);
+    if (overflow) { return 4; }
+    if (!TEXT.equals("甲😀\0乙") or !"".isEmpty()) { return 5; }
+    if (!r"甲😀".equals("甲😀")) { return 6; }
+    return 0;
+}
+"#;
+    for optimization in ["-O0", "-O2"] {
+        let output = compile(
+            temporary.path(),
+            &format!("literal{optimization}"),
+            program,
+            &["--runtime", "none", optimization],
+        );
+        run(&output);
+    }
+    let bare = compile(
+        temporary.path(),
+        "bare-literal",
+        &program.replace("@no_alloc;", "@no_alloc;\n@no_main;"),
+        &["--target", "x86_64-unknown-none-elf", "--emit", "obj"],
+    );
+    let symbols = Command::new("nm")
+        .arg("-u")
+        .arg(bare)
+        .output()
+        .expect("检查裸机字面量符号");
+    assert!(symbols.status.success());
+    assert!(symbols.stdout.is_empty(), "字面量不应依赖分配器或宿主符号");
+}
+
+#[test]
+fn utf8_validation_and_c_interop_preserve_string_invariants() {
+    let temporary = tempfile::tempdir().expect("创建 UTF-8 测试目录");
+    let program = r#"
+from "std:core/utf8" import isValid;
+class CStr {
+    pub value: int;
+    pub func __init(self, value: int) { this.value = value; }
+    pub func __str(self) -> String { return String.fromInteger(this.value); }
+}
+func main() -> int {
+    let literal = "甲😀\0乙";
+    let text = String.fromLiteral(literal);
+    if (text.length() != 11 or text.charCount() != 4) { return 1; }
+    if (text.isCharBoundary(1) or !text.isCharBoundary(3)) { return 2; }
+    if (!text.slice(3, 4).equals(String.fromLiteral("😀"))) { return 3; }
+    unsafe {
+        let pointer = literal.asPointer();
+        if (pointer[11] != 0) { return 4; }
+        let (valid, copied) = String.fromUtf8(pointer, literal.length());
+        if (!valid or !copied.equals(text)) { return 5; }
+        let (cValid, cText) = String.fromCString(pointer);
+        if (!cValid or cText.length() != 7) { return 6; }
+        let overlong: u8[2] = [0xC0, 0x80];
+        let surrogate: u8[3] = [0xED, 0xA0, 0x80];
+        let tooLarge: u8[4] = [0xF4, 0x90, 0x80, 0x80];
+        if (isValid(overlong, 2) or isValid(surrogate, 3) or isValid(tooLarge, 4)) { return 7; }
+        if (isValid(pointer, 4) or !isValid(null, 0)) { return 8; }
+        let (invalid, rejected) = String.fromUtf8(surrogate, 3);
+        if (invalid or rejected != null) { return 9; }
+    }
+    println(literal);
+    println(f"值={literal}");
+    let custom = new CStr(7);
+    if (!f"{custom}".equals(String.fromLiteral("7"))) { return 10; }
+    return 0;
+}
+"#;
+    for optimization in ["-O0", "-O2"] {
+        let output = compile(
+            temporary.path(),
+            &format!("utf8{optimization}"),
+            program,
+            &[optimization],
+        );
+        assert_eq!(run(&output).stdout, "甲😀\0乙\n值=甲😀\0乙\n".as_bytes());
+    }
+}
+
+#[test]
+fn optional_results_and_vectors_preserve_values_and_ownership() {
+    let temporary = tempfile::tempdir().expect("创建泛型容器测试目录");
+    let program = r#"
+from "std:alloc/option" import Option, some, none;
+from "std:alloc/result" import Result, ok, err;
+from "std:collections/vector" import Vector;
+class Counter { pub destroyed: int; pub func __init(self) { this.destroyed = 0; } }
+class Tracked {
+    pub value: int;
+    pub counter: Counter;
+    pub func __init(self, value: int, counter: Counter) { this.value = value; this.counter = counter; }
+    pub func __destroy(self) { this.counter.destroyed += 1; }
+}
+func twice(value: int) -> int { return value * 2; }
+func positive(value: int) -> boolean { return value > 0; }
+func fallback() -> int { return 19; }
+func checked(value: int) -> Result<int, int> {
+    if (value < 0) { return err<int, int>(value); }
+    return ok<int, int>(value * 2);
+}
+func manage(counter: Counter) {
+    let values = new Vector<Tracked>();
+    let index: int = 0;
+    while (index < 40) { values.push(new Tracked(index, counter)); index += 1; }
+    let saved = values.get(7);
+    values.clear();
+    if (saved.unwrap().value != 7) { unsafe { fail(); } }
+}
+extern func abort();
+unsafe func fail() { unsafe { abort(); } }
+func main() -> int {
+    let empty = none<int>();
+    if (!empty.isNone() or empty.unwrapOr(8) != 8 or empty.unwrapOrElse(fallback) != 19) { return 1; }
+    if (some<int>(3).map<int>(twice).unwrap() != 6) { return 2; }
+    if (!some<int>(-1).filter(positive).isNone()) { return 3; }
+    let nullValue: Tracked = null;
+    if (!some<Tracked>(nullValue).isSome()) { return 4; }
+    if (checked(3).map<int>(twice).unwrap() != 12) { return 5; }
+    if (checked(-7).mapErr<int>(twice).unwrapErr() != -14) { return 6; }
+    if (checked(2).andThen<int>(checked).unwrap() != 8) { return 7; }
+    let values = new Vector<int>();
+    let index: int = 0;
+    while (index < 40) { values.push(index); index += 1; }
+    if (values.length() != 40 or values.capacity() < 40) { return 8; }
+    if (!values.insert(1, 99) or values.get(1).unwrap() != 99) { return 9; }
+    if (values.remove(1).unwrap() != 99 or values.get(1).unwrap() != 1) { return 10; }
+    if (!values.set(0, 88) or values.set(90, 1)) { return 11; }
+    if (values.pop().unwrap() != 39 or !values.get(39).isNone()) { return 12; }
+    values.reverse();
+    if (values.get(0).unwrap() != 38) { return 13; }
+    let copied = values.clone();
+    copied.extend(copied);
+    if (copied.length() != 78 or values.length() != 39) { return 14; }
+    values.clear();
+    if (!values.pop().isNone() or !values.isEmpty()) { return 15; }
+    let counter = new Counter();
+    manage(counter);
+    if (counter.destroyed != 40) { return 16; }
+    return 0;
+}
+"#;
+    for optimization in ["-O0", "-O2"] {
+        let output = compile(
+            temporary.path(),
+            &format!("containers{optimization}"),
+            program,
+            &[optimization],
+        );
+        run(&output);
+    }
+}
+
+#[test]
+fn hash_collections_deques_and_heaps_handle_collisions_and_reordering() {
+    let temporary = tempfile::tempdir().expect("创建集合测试目录");
+    let program = r#"
+from "std:collections/map" import Map;
+from "std:collections/set" import Set;
+from "std:collections/deque" import Deque;
+from "std:collections/heap" import Heap;
+from "std:core/hash" import integer, text;
+func collide(value: int) -> u64 { return 1; }
+func equal(left: int, right: int) -> boolean { return left == right; }
+func compare(left: int, right: int) -> int {
+    if (left < right) { return -1; }
+    if (left > right) { return 1; }
+    return 0;
+}
+func main() -> int {
+    let map = new Map<int, int>(collide, equal);
+    let index: int = 0;
+    while (index < 100) { map.insert(index, index * 3); index += 1; }
+    if (map.length() != 100 or map.keys().length() != 100 or map.values().length() != 100) { return 1; }
+    index = 0;
+    while (index < 100) {
+        if (map.get(index).unwrap() != index * 3) { return 2; }
+        index += 1;
+    }
+    if (map.insert(50, 999).unwrap() != 150 or map.length() != 100) { return 3; }
+    if (map.remove(50).unwrap() != 999 or map.containsKey(50) or !map.remove(150).isNone()) { return 4; }
+    map.clear();
+    if (!map.isEmpty() or !map.get(1).isNone()) { return 5; }
+    let set = new Set<int>(collide, equal);
+    if (!set.insert(1) or set.insert(1) or !set.contains(1)) { return 6; }
+    if (!set.remove(1) or set.remove(1) or !set.isEmpty()) { return 7; }
+    let queue = new Deque<int>();
+    index = 0;
+    while (index < 100) { queue.pushBack(index); index += 1; }
+    index = 0;
+    while (index < 70) { if (queue.popFront().unwrap() != index) { return 8; } index += 1; }
+    index = 100;
+    while (index < 200) { queue.pushBack(index); index += 1; }
+    queue.pushFront(69);
+    if (queue.popFront().unwrap() != 69 or queue.popBack().unwrap() != 199) { return 9; }
+    index = 70;
+    while (!queue.isEmpty()) { if (queue.popFront().unwrap() != index) { return 10; } index += 1; }
+    if (index != 199 or !queue.popBack().isNone()) { return 11; }
+    let heap = new Heap<int>(compare);
+    index = 100;
+    while (index > 0) { index -= 1; heap.push((index * 37) % 100); }
+    if (heap.peek().unwrap() != 0) { return 12; }
+    index = 0;
+    while (index < 100) { if (heap.pop().unwrap() != index) { return 13; } index += 1; }
+    if (!heap.pop().isNone()) { return 14; }
+    if (text("hello") != 0xA430D84680AABD0B or integer(0) != 0) { return 15; }
+    return 0;
+}
+"#;
+    for optimization in ["-O0", "-O2"] {
+        let output = compile(
+            temporary.path(),
+            &format!("collections{optimization}"),
+            program,
+            &[optimization],
+        );
+        run(&output);
+    }
+}
+
+#[test]
+fn bytes_text_search_and_output_protocol_keep_checked_boundaries() {
+    let temporary = tempfile::tempdir().expect("创建字节与文本测试目录");
+    let program = r#"
+from "std:alloc/bytes" import Bytes;
+from "std:core/cstr" import Text;
+class Changing(Text) {
+    pub calls: usize;
+    pub func __init(self) { this.calls = 0; }
+    pub func length(self) -> usize { this.calls += 1; return this.calls; }
+    pub unsafe func unitAt(self, index: usize) -> u8 { return 120; }
+}
+func main() -> int {
+    let text = String.fromLiteral("甲😀乙");
+    if (!text.startsWith("甲") or !text.endsWith("乙") or !text.contains("😀")) { return 1; }
+    if (text.find("😀") != 3 or text.find("不存在") != -1 or text.find("") != 0) { return 2; }
+    if (!String.fromLiteral(" \t甲😀\n").trimAscii().equals(String.fromLiteral("甲😀"))) { return 3; }
+    let parts = String.fromLiteral("甲,,乙,").split(String.fromLiteral(","));
+    if (parts.length() != 4 or !parts.get(1).unwrap().isEmpty() or !parts.get(3).unwrap().isEmpty()) { return 4; }
+    let bytes = Bytes.fromText("甲😀\0乙");
+    if (bytes.length() != 11 or bytes.toString().unwrap().charCount() != 4) { return 5; }
+    let saved = bytes.clone();
+    bytes.extend(bytes);
+    if (bytes.length() != 22 or saved.length() != 11) { return 6; }
+    bytes.truncate(3);
+    if (!bytes.toString().unwrap().equals(String.fromLiteral("甲"))) { return 7; }
+    bytes.set(0, 0xFF);
+    if (bytes.toString().unwrapErr() != 0 or !bytes.get(3).isNone()) { return 8; }
+    bytes.clear();
+    if (!bytes.pop().isNone() or !bytes.toString().unwrap().isEmpty()) { return 9; }
+    bytes.push(65);
+    if (bytes.pop().unwrap() != 65) { return 10; }
+    let changing = new Changing();
+    print(changing);
+    if (changing.calls != 1) { return 11; }
+    return 0;
+}
+"#;
+    for optimization in ["-O0", "-O2"] {
+        let output = compile(
+            temporary.path(),
+            &format!("bytes{optimization}"),
+            program,
+            &[optimization],
+        );
+        assert_eq!(run(&output).stdout, b"x");
+    }
+}
+
 const MEMORY_PROGRAM: &str = r#"
-from "std:mem" import copy, move, fill, compare;
+from "std:core/mem" import copy, move, fill, compare;
 
 // 使用栈上连续字节字段，测试本身也不申请托管数组或依赖运行时。
 struct Bytes {
@@ -231,7 +600,7 @@ fn core_memory_and_algorithms_emit_bare_objects_without_host_symbols() {
 
 const INTEGER_MATH_PROGRAM: &str = r#"
 @no_alloc;
-from "std:math" import abs, min, max;
+from "std:core/math" import abs, min, max;
 func main() -> int {
     let low: i64 = -9223372036854775808;
     let high: i64 = 9223372036854775807;
@@ -262,7 +631,9 @@ fn integer_math_runs_without_runtime_and_float_exports_follow_target_cfg() {
         let source = temporary.path().join(format!("bare-float-{item}.nov"));
         std::fs::write(
             &source,
-            format!("@no_alloc;\n@no_main;\nfrom \"std:math\" import {item};\nfunc test() {{}}\n"),
+            format!(
+                "@no_alloc;\n@no_main;\nfrom \"std:core/math\" import {item};\nfunc test() {{}}\n"
+            ),
         )
         .expect("写入裸机浮点接口反例");
         let result = Command::new(env!("CARGO_BIN_EXE_novella"))
@@ -282,7 +653,7 @@ fn integer_math_runs_without_runtime_and_float_exports_follow_target_cfg() {
 
 const ALGORITHM_PROGRAM: &str = r#"
 @no_alloc;
-from "std:algorithm" import all, any, findIndex, count, fold, forEach;
+from "std:core/algorithm" import all, any, findIndex, count, fold, forEach;
 
 struct Visit { pub value: i32; pub trace: i32*; }
 
@@ -382,7 +753,7 @@ fn site_and_algorithms_survive_multiple_public_reexports() {
     let temporary = tempfile::tempdir().expect("创建重导出临时目录");
     std::fs::write(
         temporary.path().join("first.nov"),
-        "pub from \"std:site\" import String, string, print, println;\npub from \"std:algorithm\" import all, fold;\n",
+        "pub from \"std:site\" import String, string, print, println;\npub from \"std:core/algorithm\" import all, fold;\n",
     )
     .expect("写入第一层重导出");
     std::fs::write(
@@ -393,7 +764,7 @@ fn site_and_algorithms_survive_multiple_public_reexports() {
     let source = r#"
 from "second" import String as ForwardString, string as ForwardText, print as out, println as line, all as every, fold as reduce;
 func main() -> int {
-    let value: ForwardString = "链😀";
+    let value: ForwardString = ForwardString.fromLiteral("链😀");
     let alias: ForwardText = value;
     let values: i32[3] = [1, 2, 3];
     let initial: i64 = 0;
@@ -415,10 +786,10 @@ fn bare_managed_strings_omit_host_io_and_float_formatting() {
     let source = r#"
 @no_std;
 @no_main;
-from "std:string" import String;
+from "std:alloc/string" import String;
 func main() -> usize {
     let empty = new String();
-    let message = empty + "裸机😀" + String.fromInteger(42);
+    let message = empty + String.fromLiteral("裸机😀") + String.fromInteger(42);
     let storage: u64[4] = [0, 0, 0, 0];
     unsafe { return message.writeUtf8(&storage[0] as u8*); }
 }
@@ -485,7 +856,7 @@ func main() -> usize {
     let rejected = temporary.path().join("bare-host-write.nov");
     std::fs::write(
         &rejected,
-        "@no_std;\n@no_main;\nfrom \"std:ffi\" import write;\nfunc main() {}\n",
+        "@no_std;\n@no_main;\nfrom \"std:sys/ffi\" import write;\nfunc main() {}\n",
     )
     .expect("写入裸机宿主接口反例");
     let result = Command::new(env!("CARGO_BIN_EXE_novella"))
@@ -516,16 +887,20 @@ fn stdout_retries_short_writes_and_handles_empty_and_unicode() {
         &shim,
         r#"
 #include <stddef.h>
+#include <stdint.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <unistd.h>
 
 static int calls = 0;
 int recordedWrites(void) { return calls; }
-ssize_t write(int fd, const void *bytes, size_t length) {
+int64_t novella_host_syscall(uint64_t number, uint64_t fd, uint64_t bytes,
+    uint64_t length, uint64_t fourth, uint64_t fifth, uint64_t sixth) {
     ++calls;
+    if (number != SYS_write) { return -22; }
+    if (calls == 1) { return -4; }
     if (length == 0) { return 0; }
-    return syscall(SYS_write, fd, bytes, (size_t)1);
+    return syscall(SYS_write, (int)fd, (const void *)(uintptr_t)bytes, (size_t)1);
 }
 "#,
     )
@@ -554,7 +929,7 @@ func main() -> int {{
     return 0;
 }}
 "#,
-        expected.len()
+        expected.len() + 1
     );
     let executable = compile(
         temporary.path(),

@@ -69,6 +69,8 @@ fn main() {
         "build.rs",
         "src/rt.c",
         "src/hosted.c",
+        "src/host.c",
+        "src/syscall.c",
         "src/memory.c",
         "include/novella_rt.h",
     ] {
@@ -84,6 +86,8 @@ fn main() {
         let mut managed = vec![compile(&compiler, &output, variant, "rt")];
         if variant == "linux" {
             managed.push(compile(&compiler, &output, variant, "hosted"));
+            managed.push(compile(&compiler, &output, variant, "host"));
+            managed.push(compile(&compiler, &output, variant, "syscall"));
         }
         let managed_name = if variant == "linux" {
             "libnovella_rt.a".to_owned()

@@ -1,0 +1,33 @@
+// Win64 与 ARM64 均使用指针宽度 HANDLE；DWORD/BOOL 固定 32 位。
+pub struct FileTime { pub low: u32; pub high: u32; }
+pub extern func GetLastError() -> u32;
+pub extern func SetLastError(code: u32);
+pub extern func GetCommandLineW() -> u16*;
+pub extern func GetEnvironmentVariableW(name: u16*, value: u16*, capacity: u32) -> u32;
+pub extern func SetEnvironmentVariableW(name: u16*, value: u16*) -> i32;
+pub extern func GetCurrentDirectoryW(capacity: u32, bytes: u16*) -> u32;
+pub extern func SetCurrentDirectoryW(path: u16*) -> i32;
+pub extern func CreateDirectoryW(path: u16*, security: void*) -> i32;
+pub extern func RemoveDirectoryW(path: u16*) -> i32;
+pub extern func DeleteFileW(path: u16*) -> i32;
+pub extern func MoveFileExW(path: u16*, other: u16*, flags: u32) -> i32;
+pub extern func QueryPerformanceCounter(value: i64*) -> i32;
+pub extern func QueryPerformanceFrequency(value: i64*) -> i32;
+pub extern func GetSystemTimePreciseAsFileTime(value: FileTime*);
+pub extern func Sleep(millis: u32);
+pub extern func BCryptGenRandom(algorithm: void*, bytes: u8*, length: u32, flags: u32) -> i32;
+
+// 常见错误映射到 std 的稳定错误码，其余保留 Win32 错误域。
+pub func errorCode(code: u32) -> i32 {
+    if (code == 2 or code == 3 or code == 203) { return 2; }
+    if (code == 5) { return 13; }
+    if (code == 6) { return 9; }
+    if (code == 8 or code == 14) { return 12; }
+    if (code == 80 or code == 183) { return 17; }
+    if (code == 87 or code == 123) { return 22; }
+    if (code == 122 or code == 206) { return 34; }
+    if (code > 2147352575) { return 5; }
+    return (131072 + code) as i32;
+}
+
+pub unsafe func lastError() -> i64 { unsafe { return -(errorCode(GetLastError()) as i64); } }

@@ -53,7 +53,7 @@ impl<'ctx> Body<'ctx, '_> {
             }
             HirInstr::StringLiteral { value, ty, dst } => {
                 let object = self.string_literal(value, ty)?;
-                self.save(*dst, ty, object.into())?;
+                self.save(*dst, ty, object)?;
             }
             HirInstr::Load { dst, src } => {
                 let ty = self.slot(*src)?.1.clone();

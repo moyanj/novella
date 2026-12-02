@@ -1,0 +1,22 @@
+// 返回拥有自身存储的环境值；Windows 不暴露临时转码缓冲区的悬垂指针。
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/option" import Option, some, none;
+from "std:alloc/result" import Result, ok;
+@cfg(not(target_os = "windows"))
+from "std:sys/host" import novella_host_getenv;
+@cfg(target_os = "windows")
+import "std:sys/windows/system";
+
+@cfg(target_os = "windows")
+pub unsafe func get(name: u8*) -> Result<Option<Bytes>, i32> { unsafe { return system.getEnv(name); } }
+
+@cfg(not(target_os = "windows"))
+pub unsafe func get(name: u8*) -> Result<Option<Bytes>, i32> {
+    unsafe {
+        let pointer = novella_host_getenv(name);
+        if (pointer == null) { return ok<Option<Bytes>, i32>(none<Bytes>()); }
+        let length: usize = 0;
+        while (pointer[length] != 0) { length += 1; }
+        return ok<Option<Bytes>, i32>(some<Bytes>(Bytes.fromPointer(pointer, length)));
+    }
+}

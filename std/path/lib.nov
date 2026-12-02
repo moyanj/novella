@@ -1,0 +1,83 @@
+// Unix 路径的纯词法操作，不访问文件系统，也不折叠可能跨符号链接的 ..。
+from "std:alloc/string" import String;
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/option" import Option, some, none;
+from "std:alloc/result" import Result, ok, err;
+from "std:collections/vector" import Vector;
+from "std:core/cstr" import Text;
+
+pub class Path {
+    pri text: String;
+    pri func __init(self, text: String) { this.text = text; }
+    pub static func fromText<T: Text>(text: T) -> Result<Path, i32> {
+        let bytes = Bytes.fromText(text);
+        let length = bytes.length();
+        unsafe {
+            let pointer = bytes.asPointer();
+            let index: usize = 0;
+            while (index < length) {
+                if (pointer[index] == 0) { return err<Path, i32>(22); }
+                index += 1;
+            }
+        }
+        let decoded = bytes.toString();
+        if (decoded.isErr()) { return err<Path, i32>(84); }
+        return ok<Path, i32>(new Path(decoded.unwrap()));
+    }
+    pub func toString(self) -> String { return this.text; }
+    pub func isAbsolute(self) -> boolean {
+        if (this.text.isEmpty()) { return false; }
+        return this.text[0] == 47;
+    }
+    pub func join(self, other: Path) -> Path {
+        if (other.isAbsolute() or this.text.isEmpty()) { return new Path(other.text); }
+        if (other.text.isEmpty()) { return new Path(this.text); }
+        let base = this.text;
+        if (base[base.length() - 1] != 47) { base = base + String.fromLiteral("/"); }
+        return new Path(base + other.text);
+    }
+    pub func components(self) -> Vector<String> {
+        let result = new Vector<String>();
+        let length = this.text.length();
+        let start: usize = 0;
+        let index: usize = 0;
+        while (index < length) {
+            if (this.text[index] == 47) {
+                if (index > start) { result.push(this.text.slice(start, index - start)); }
+                start = index + 1;
+            }
+            index += 1;
+        }
+        if (index > start) { result.push(this.text.slice(start, index - start)); }
+        return result;
+    }
+    pub func fileName(self) -> Option<String> {
+        let end = this.text.length();
+        while (end > 0) { if (this.text[end - 1] != 47) { break; } end -= 1; }
+        if (end == 0) { return none<String>(); }
+        let begin = end;
+        while (begin > 0) { if (this.text[begin - 1] == 47) { break; } begin -= 1; }
+        return some<String>(this.text.slice(begin, end - begin));
+    }
+    pub func parent(self) -> Option<Path> {
+        let end = this.text.length();
+        while (end > 0) { if (this.text[end - 1] != 47) { break; } end -= 1; }
+        if (end == 0) { return none<Path>(); }
+        while (end > 0) { if (this.text[end - 1] == 47) { break; } end -= 1; }
+        if (end == 0) { return some<Path>(new Path(String.fromLiteral(""))); }
+        while (end > 1) { if (this.text[end - 1] != 47) { break; } end -= 1; }
+        return some<Path>(new Path(this.text.slice(0, end)));
+    }
+    pub func extension(self) -> Option<String> {
+        let name = this.fileName();
+        if (name.isNone()) { return none<String>(); }
+        let text = name.unwrap();
+        if (text.equals(String.fromLiteral(".")) or text.equals(String.fromLiteral(".."))) { return none<String>(); }
+        let index = text.length();
+        while (index > 1) {
+            index -= 1;
+            if (text[index] == 46) { return some<String>(text.slice(index + 1, text.length() - index - 1)); }
+        }
+        return none<String>();
+    }
+}

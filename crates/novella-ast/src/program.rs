@@ -94,6 +94,9 @@ pub enum ImportKind {
 /// 导入声明（对应文法 `moduleImport`，可选 `(Pub | Pkg)?` 可见性前缀）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Spanned)]
 pub struct ImportItem {
+    /// 导入前的条件编译指令；关闭的导入不得触发文件加载。
+    #[serde(default)]
+    pub directives: Vec<CompilerDirective>,
     /// 原始路径字面量
     pub raw_path: String,
     /// 前缀（如 "std"）

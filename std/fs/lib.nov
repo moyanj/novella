@@ -1,0 +1,168 @@
+// 文件内容以 Bytes 返回；readText 严格 UTF-8 解码，非法字节返回 EILSEQ。
+from "std:core/cstr" import Text;
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/string" import String;
+from "std:alloc/result" import Result, ok, err;
+from "std:collections/vector" import Vector;
+from "std:io/handle" import Handle;
+from "std:sys/text" import cText, cBytes;
+from "std:sys/host" import novella_host_open, novella_host_seek, novella_host_sync, novella_host_path, novella_host_metadata;
+from "std:sys/host" import novella_host_dir_open, novella_host_dir_next, novella_host_dir_close;
+
+pub struct Metadata {
+    pub size: u64;
+    pub isFile: boolean;
+    pub isDirectory: boolean;
+}
+
+pub class File {
+    pri handle: Handle;
+    pri func __init(self, handle: Handle) { this.handle = handle; }
+    // mode: 0 读取，1 创建并截断，2 追加，3 排他创建；新文件权限受 umask 约束。
+    pub static func open<T: Text>(path: T, mode: i32) -> Result<File, i32> {
+        return File.openBytes(Bytes.fromText(path), mode);
+    }
+    // Linux 路径可以不是 UTF-8；显式字节入口仍拒绝 NUL，不经过有损字符串替换。
+    pub static func openBytes(path: Bytes, mode: i32) -> Result<File, i32> {
+        let encoded = cBytes(path);
+        if (encoded.isErr()) { return err<File, i32>(encoded.unwrapErr()); }
+        let name = encoded.unwrap();
+        unsafe {
+            let number = novella_host_open(name.asPointer(), mode);
+            if (number < 0) { return err<File, i32>((-number) as i32); }
+            return ok<File, i32>(new File(Handle.fromRaw(number as i32, 0)));
+        }
+    }
+    pub func close(self) -> Result<boolean, i32> { return this.handle.close(); }
+    pub func read(self, maximum: usize) -> Result<Bytes, i32> { return this.handle.read(maximum); }
+    pub func readToEnd(self) -> Result<Bytes, i32> { return this.handle.readToEnd(); }
+    pub func writeAll(self, bytes: Bytes) -> Result<usize, i32> { return this.handle.writeAll(bytes); }
+    pub func writeText<T: Text>(self, text: T) -> Result<usize, i32> { return this.handle.writeText(text); }
+    // origin: 0 文件起点，1 当前游标，2 文件末尾。
+    pub func seek(self, offset: i64, origin: i32) -> Result<u64, i32> {
+        unsafe {
+            let result = novella_host_seek(this.handle.rawFd(), offset, origin);
+            if (result < 0) { return err<u64, i32>((-result) as i32); }
+            return ok<u64, i32>(result as u64);
+        }
+    }
+    pub func sync(self) -> Result<boolean, i32> {
+        unsafe {
+            let result = novella_host_sync(this.handle.rawFd());
+            if (result < 0) { return err<boolean, i32>((-result) as i32); }
+        }
+        return ok<boolean, i32>(true);
+    }
+}
+
+pub func read<T: Text>(path: T) -> Result<Bytes, i32> {
+    let opened = File.open(path, 0);
+    if (opened.isErr()) { return err<Bytes, i32>(opened.unwrapErr()); }
+    return opened.unwrap().readToEnd();
+}
+
+pub func readText<T: Text>(path: T) -> Result<String, i32> {
+    let bytes = read(path);
+    if (bytes.isErr()) { return err<String, i32>(bytes.unwrapErr()); }
+    let text = bytes.unwrap().toString();
+    if (text.isErr()) { return err<String, i32>(84); }
+    return ok<String, i32>(text.unwrap());
+}
+
+pub func write<T: Text>(path: T, bytes: Bytes) -> Result<usize, i32> {
+    let opened = File.open(path, 1);
+    if (opened.isErr()) { return err<usize, i32>(opened.unwrapErr()); }
+    let file = opened.unwrap();
+    let result = file.writeAll(bytes);
+    let closed = file.close();
+    if (result.isErr()) { return result; }
+    if (closed.isErr()) { return err<usize, i32>(closed.unwrapErr()); }
+    return result;
+}
+
+pub func writeText<P: Text, T: Text>(path: P, text: T) -> Result<usize, i32> {
+    return write(path, Bytes.fromText(text));
+}
+
+pub func metadata<T: Text>(path: T) -> Result<Metadata, i32> {
+    let encoded = cText(path);
+    if (encoded.isErr()) { return err<Metadata, i32>(encoded.unwrapErr()); }
+    let name = encoded.unwrap();
+    let size: u64 = 0;
+    let kind: i32 = 0;
+    unsafe {
+        let result = novella_host_metadata(name.asPointer(), &size, &kind);
+        if (result < 0) { return err<Metadata, i32>((-result) as i32); }
+    }
+    return ok<Metadata, i32>(Metadata{size: size, isFile: kind == 1, isDirectory: kind == 2});
+}
+
+// 只返回条目名，跳过 . 和 ..；顺序由文件系统决定，字节接口保留非 UTF-8 名称。
+pub func readDirBytes<T: Text>(path: T) -> Result<Vector<Bytes>, i32> {
+    let encoded = cText(path);
+    if (encoded.isErr()) { return err<Vector<Bytes>, i32>(encoded.unwrapErr()); }
+    let name = encoded.unwrap();
+    let directory: void* = null;
+    let names = new Vector<Bytes>();
+    let buffer = new Bytes();
+    buffer.resize(4096, 0);
+    unsafe {
+        let opened = novella_host_dir_open(name.asPointer(), &directory);
+        if (opened < 0) { return err<Vector<Bytes>, i32>((-opened) as i32); }
+        while (true) {
+            let count = novella_host_dir_next(directory, buffer.asPointer(), buffer.length());
+            if (count <= 0) {
+                let closed = novella_host_dir_close(directory);
+                if (count < 0) { return err<Vector<Bytes>, i32>((-count) as i32); }
+                if (closed < 0) { return err<Vector<Bytes>, i32>((-closed) as i32); }
+                return ok<Vector<Bytes>, i32>(names);
+            }
+            names.push(Bytes.fromPointer(buffer.asPointer(), count as usize));
+        }
+    }
+    return ok<Vector<Bytes>, i32>(names);
+}
+
+pub func readDir<T: Text>(path: T) -> Result<Vector<String>, i32> {
+    let raw = readDirBytes(path);
+    if (raw.isErr()) { return err<Vector<String>, i32>(raw.unwrapErr()); }
+    let entries = raw.unwrap();
+    let names = new Vector<String>();
+    let index: usize = 0;
+    while (index < entries.length()) {
+        let text = entries.get(index).unwrap().toString();
+        if (text.isErr()) { return err<Vector<String>, i32>(84); }
+        names.push(text.unwrap());
+        index += 1;
+    }
+    return ok<Vector<String>, i32>(names);
+}
+
+pri func change<T: Text>(path: T, operation: i32) -> Result<boolean, i32> {
+    let encoded = cText(path);
+    if (encoded.isErr()) { return err<boolean, i32>(encoded.unwrapErr()); }
+    let name = encoded.unwrap();
+    unsafe {
+        let result = novella_host_path(name.asPointer(), null, operation);
+        if (result < 0) { return err<boolean, i32>((-result) as i32); }
+    }
+    return ok<boolean, i32>(true);
+}
+
+pub func removeFile<T: Text>(path: T) -> Result<boolean, i32> { return change(path, 0); }
+pub func createDir<T: Text>(path: T) -> Result<boolean, i32> { return change(path, 1); }
+pub func removeDir<T: Text>(path: T) -> Result<boolean, i32> { return change(path, 2); }
+
+pub func rename<P: Text, Q: Text>(sourcePath: P, destinationPath: Q) -> Result<boolean, i32> {
+    let first = cText(sourcePath);
+    let second = cText(destinationPath);
+    if (first.isErr()) { return err<boolean, i32>(first.unwrapErr()); }
+    if (second.isErr()) { return err<boolean, i32>(second.unwrapErr()); }
+    let source = first.unwrap();
+    let destination = second.unwrap();
+    unsafe {
+        let result = novella_host_path(source.asPointer(), destination.asPointer(), 3);
+        if (result < 0) { return err<boolean, i32>((-result) as i32); }
+    }
+    return ok<boolean, i32>(true);
+}

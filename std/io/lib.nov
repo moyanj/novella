@@ -1,0 +1,65 @@
+// 标准输出。CStr 与 String 通过 Text 协议提供 UTF-8 字节。
+// 字节长度显式传给 write，内嵌零不会截断输出。
+//
+// io 属于系统层模块；Linux 直接 syscall，Darwin 使用 libSystem，Windows 使用 Win32。
+// 字节输出由 console 按目标提供，裸机目标不提供本模块。
+from "std:core/cstr" import Text;
+from "std:sys/ffi" import novella_rt_malloc, novella_rt_free, novella_rt_abort;
+from "std:sys/console" import writeBytes;
+
+// 1 号文件描述符是 POSIX 约定的标准输出。
+const STDOUT_FD: i32 = 1;
+// LF 换行字节。
+const NEWLINE: u8 = 10;
+
+// 写出全部字节，不追加换行，不经过 libc 的 FILE 缓冲。
+pub func print<T: Text>(message: T) {
+    writeText(message, false);
+}
+
+// 写出全部字节后追加一个 LF。空串只输出换行。
+pub func println<T: Text>(message: T) {
+    writeText(message, true);
+}
+
+pri func writeText<T: Text>(message: T, newline: boolean) {
+    // 为末尾换行保留一个字节，先排除加法溢出。
+    let limit: usize = (-1 as isize) as usize;
+    let length = message.length();
+    if (length == limit) {
+        unsafe { novella_rt_abort(); }
+        return;
+    }
+    let capacity = length + 1;
+    let buffer: u8* = null;
+    unsafe { buffer = novella_rt_malloc(capacity) as u8*; }
+    if (buffer == null) {
+        unsafe { novella_rt_abort(); }
+        return;
+    }
+    let used: usize = 0;
+    unsafe {
+        while (used < length) {
+            buffer[used] = message.unitAt(used);
+            used += 1;
+        }
+    }
+    if (newline) {
+        unsafe { buffer[used] = NEWLINE; }
+        used += 1;
+    }
+    unsafe {
+        let written: usize = 0;
+        while (written < used) {
+            let count = writeBytes(STDOUT_FD, &buffer[written], used - written);
+            // 短写继续；错误或零进展必须终止，不能静默丢弃尾部或无限循环。
+            if (count <= 0) {
+                novella_rt_free(buffer);
+                novella_rt_abort();
+                return;
+            }
+            written += count as usize;
+        }
+        novella_rt_free(buffer);
+    }
+}

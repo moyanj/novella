@@ -166,16 +166,19 @@ impl<'ctx> Body<'ctx, '_> {
                     "load",
                 )?)
             }
-            (HirOperand::GlobalAddress { .. } | HirOperand::AggregateConst(_), _) => {
-                crate::globals::constant(
-                    self.context,
-                    self.module,
-                    self.types,
-                    self.functions,
-                    operand,
-                    ty,
-                )
-            }
+            (
+                HirOperand::GlobalAddress { .. }
+                | HirOperand::AggregateConst(_)
+                | HirOperand::StaticString(_),
+                _,
+            ) => crate::globals::constant(
+                self.context,
+                self.module,
+                self.types,
+                self.functions,
+                operand,
+                ty,
+            ),
             (HirOperand::IntConst(value), HirType::Int(_)) => {
                 Ok(value_type(self.context, self.types, ty)?
                     .into_int_type()

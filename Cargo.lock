@@ -433,6 +433,7 @@ dependencies = [
  "libc",
  "novella-core",
  "novella-hir",
+ "object 0.41.0",
  "windows-sys",
 ]
 

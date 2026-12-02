@@ -1,0 +1,117 @@
+// 可变字节缓冲区，不强制 UTF-8；转 String 时严格校验并返回非法偏移。
+from "std:core/cstr" import Text;
+from "std:alloc/string" import String;
+from "std:alloc/result" import Result, ok, err;
+from "std:alloc/option" import Option, some, none;
+from "std:core/utf8" import validPrefix;
+from "std:core/mem" import copy;
+from "std:sys/ffi" import novella_rt_malloc, novella_rt_free, novella_rt_abort;
+
+pub class Bytes {
+    pri data: u8*;
+    pri len: usize;
+    pri allocated: usize;
+    pub func __init(self) { this.data = null; this.len = 0; this.allocated = 0; }
+    pub func __destroy(self) { unsafe { novella_rt_free(this.data); } }
+    pub func length(self) -> usize { return this.len; }
+    pub func capacity(self) -> usize { return this.allocated; }
+    pub func isEmpty(self) -> boolean { return this.len == 0; }
+
+    pub func reserve(self, additional: usize) {
+        let limit = ((-1 as isize) as usize);
+        if (additional > limit - this.len) { unsafe { novella_rt_abort(); } return; }
+        let required = this.len + additional;
+        if (required <= this.allocated) { return; }
+        let capacity = this.allocated;
+        if (capacity == 0) { capacity = 16; }
+        while (capacity < required) {
+            if (capacity > limit / 2) { capacity = required; }
+            else { capacity *= 2; }
+        }
+        unsafe {
+            let replacement = novella_rt_malloc(capacity) as u8*;
+            if (replacement == null) { novella_rt_abort(); return; }
+            copy(replacement, this.data, this.len);
+            novella_rt_free(this.data);
+            this.data = replacement;
+            this.allocated = capacity;
+        }
+    }
+
+    pub func push(self, value: u8) {
+        this.reserve(1);
+        unsafe { this.data[this.len] = value; }
+        this.len += 1;
+    }
+    pub func get(self, index: usize) -> Option<u8> {
+        if (index >= this.len) { return none<u8>(); }
+        unsafe { return some<u8>(this.data[index]); }
+    }
+    pub func set(self, index: usize, value: u8) -> boolean {
+        if (index >= this.len) { return false; }
+        unsafe { this.data[index] = value; }
+        return true;
+    }
+    pub func pop(self) -> Option<u8> {
+        if (this.len == 0) { return none<u8>(); }
+        this.len -= 1;
+        unsafe { return some<u8>(this.data[this.len]); }
+    }
+    pub func clear(self) { this.len = 0; }
+    pub func truncate(self, length: usize) { if (length < this.len) { this.len = length; } }
+
+    // 增长时先初始化新增区间，再公开长度；系统调用只能写已分配的范围。
+    pub func resize(self, length: usize, value: u8) {
+        if (length > this.len) {
+            this.reserve(length - this.len);
+            let index = this.len;
+            unsafe {
+                while (index < length) { this.data[index] = value; index += 1; }
+            }
+        }
+        this.len = length;
+    }
+
+    // 调用方保证 source 的 length 个字节有效且已初始化；返回值独立拥有副本。
+    pub static unsafe func fromPointer(source: u8*, length: usize) -> Bytes {
+        let result = new Bytes();
+        result.reserve(length);
+        unsafe { copy(result.data, source, length); }
+        result.len = length;
+        return result;
+    }
+
+    pub func extend(self, other: Bytes) {
+        let length = other.length();
+        this.reserve(length);
+        unsafe { copy(&this.data[this.len], other.data, length); }
+        this.len += length;
+    }
+    pub func clone(self) -> Bytes {
+        let result = new Bytes();
+        result.extend(this);
+        return result;
+    }
+    pub static func fromText<T: Text>(value: T) -> Bytes {
+        let result = new Bytes();
+        let length = value.length();
+        result.reserve(length);
+        let index: usize = 0;
+        unsafe {
+            while (index < length) { result.data[index] = value.unitAt(index); index += 1; }
+        }
+        result.len = length;
+        return result;
+    }
+    pub func toString(self) -> Result<String, usize> {
+        unsafe {
+            let prefix = validPrefix(this.data, this.len);
+            if (prefix != this.len) { return err<String, usize>(prefix); }
+            let (valid, text) = String.fromUtf8(this.data, this.len);
+            if (!valid) { novella_rt_abort(); }
+            return ok<String, usize>(text);
+        }
+    }
+    // 指针仅在本缓冲区存活且不发生扩容期间有效；调用方不得越界、释放它或修改长度外的语义状态。
+    pub unsafe func asPointer(self) -> u8* { return this.data; }
+}

@@ -15,6 +15,7 @@ pub(crate) fn configure(program: &mut Program, options: &CfgOptions) -> Vec<(Spa
     let mut errors = Vec::new();
     program.items.retain_mut(|item| {
         let (directives, members) = match item {
+            Item::Import(value) => (&mut value.directives, None),
             Item::Function(value) => (&mut value.directives, None),
             Item::Statement(statement) => match statement.as_mut() {
                 Statement::Variable(value) => (&mut value.directives, None),

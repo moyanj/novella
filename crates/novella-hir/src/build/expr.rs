@@ -215,6 +215,11 @@ impl<'a> BodyBuilder<'a> {
                 }
                 // 方法当作值：`obj.m` / `Type.static` 取函数指针
                 if let Ok(HirType::Function(signature)) = self.expr_type_pref(*span, None) {
+                    if let Ok(target_ty) = self.expr_type(target.span())
+                        && self.field_slot(&target_ty, name, *span).is_ok()
+                    {
+                        return self.emit_field_read(target, name, *span, false, block);
+                    }
                     if signature.receiver {
                         return Err(BuildError::at(BuildErrorKind::Unimplemented {
                             node: "bound method value",

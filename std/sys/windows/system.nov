@@ -1,0 +1,161 @@
+// Windows 系统调用边界；UTF-8 校验、缓冲区扩容和错误处理均在 Novella 中。
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/result" import Result, ok, err;
+from "std:alloc/option" import Option, some, none;
+from "std:alloc/utf16" import toWide, fromWide, WideString;
+from "std:core/mem" import copy;
+from "std:sys/windows/abi" import FileTime, GetLastError, SetLastError, lastError, errorCode,
+    GetEnvironmentVariableW, SetEnvironmentVariableW, GetCurrentDirectoryW, SetCurrentDirectoryW,
+    CreateDirectoryW, RemoveDirectoryW, DeleteFileW, MoveFileExW, QueryPerformanceCounter,
+    QueryPerformanceFrequency, GetSystemTimePreciseAsFileTime, Sleep, BCryptGenRandom;
+
+// path 由内部 cText 保证 NUL 终止；再次校验以免绕过 Windows 的严格文本边界。
+pri unsafe func widePath(path: u8*) -> Result<WideString, i32> {
+    unsafe {
+        let length: usize = 0;
+        while (path[length] != 0) { length += 1; }
+        let text = Bytes.fromPointer(path, length).toString();
+        if (text.isErr()) { return err<WideString, i32>(84); }
+        return toWide(text.unwrap());
+    }
+}
+
+pub unsafe func getEnv(name: u8*) -> Result<Option<Bytes>, i32> {
+    unsafe {
+        let encoded = widePath(name);
+        if (encoded.isErr()) { return err<Option<Bytes>, i32>(encoded.unwrapErr()); }
+        let key = encoded.unwrap();
+        let storage = new Bytes();
+        let capacity: u32 = 128;
+        while (true) {
+            storage.resize((capacity as usize) * 2, 0);
+            SetLastError(0);
+            let length = GetEnvironmentVariableW(key.asPointer(), storage.asPointer() as u16*, capacity);
+            if (length == 0) {
+                let error = GetLastError();
+                if (error == 203) { return ok<Option<Bytes>, i32>(none<Bytes>()); }
+                if (error != 0) { return err<Option<Bytes>, i32>(errorCode(error)); }
+                return ok<Option<Bytes>, i32>(some<Bytes>(new Bytes()));
+            }
+            if (length < capacity) {
+                let decoded = fromWide(storage.asPointer() as u16*, length as usize);
+                if (decoded.isErr()) { return err<Option<Bytes>, i32>(decoded.unwrapErr()); }
+                return ok<Option<Bytes>, i32>(some<Bytes>(decoded.unwrap()));
+            }
+            capacity = length;
+        }
+    }
+    return err<Option<Bytes>, i32>(5);
+}
+
+pub unsafe func setEnv(name: u8*, value: u8*) -> i64 {
+    unsafe {
+        let encoded = widePath(name);
+        if (encoded.isErr()) { return -(encoded.unwrapErr() as i64); }
+        let key = encoded.unwrap();
+        if (value == null) {
+            if (SetEnvironmentVariableW(key.asPointer(), null) != 0) { return 0; }
+            let error = GetLastError();
+            if (error == 203) { return 0; }
+            return -(errorCode(error) as i64);
+        }
+        let converted = widePath(value);
+        if (converted.isErr()) { return -(converted.unwrapErr() as i64); }
+        let text = converted.unwrap();
+        if (SetEnvironmentVariableW(key.asPointer(), text.asPointer()) == 0) { return lastError(); }
+        return 0;
+    }
+}
+
+pub unsafe func cwd(bytes: u8*, capacity: usize) -> i64 {
+    let storage = new Bytes();
+    let units: u32 = 256;
+    unsafe {
+        while (true) {
+            storage.resize((units as usize) * 2, 0);
+            let length = GetCurrentDirectoryW(units, storage.asPointer() as u16*);
+            if (length == 0) { return lastError(); }
+            if (length < units) {
+                let decoded = fromWide(storage.asPointer() as u16*, length as usize);
+                if (decoded.isErr()) { return -(decoded.unwrapErr() as i64); }
+                let text = decoded.unwrap();
+                if (text.length() >= capacity) { return -34; }
+                copy(bytes, text.asPointer(), text.length());
+                bytes[text.length()] = 0;
+                return text.length() as i64;
+            }
+            units = length;
+        }
+    }
+    return -5;
+}
+
+pub unsafe func path(path: u8*, other: u8*, operation: i32) -> i64 {
+    unsafe {
+        let encoded = widePath(path);
+        if (encoded.isErr()) { return -(encoded.unwrapErr() as i64); }
+        let name = encoded.unwrap();
+        let result: i32 = 0;
+        if (operation == 0) { result = DeleteFileW(name.asPointer()); }
+        else if (operation == 1) { result = CreateDirectoryW(name.asPointer(), null); }
+        else if (operation == 2) { result = RemoveDirectoryW(name.asPointer()); }
+        else if (operation == 3) {
+            let encodedOther = widePath(other);
+            if (encodedOther.isErr()) { return -(encodedOther.unwrapErr() as i64); }
+            let target = encodedOther.unwrap();
+            result = MoveFileExW(name.asPointer(), target.asPointer(), 1);
+        } else if (operation == 4) { result = SetCurrentDirectoryW(name.asPointer()); }
+        else { return -22; }
+        if (result == 0) { return lastError(); }
+        return 0;
+    }
+}
+
+pub unsafe func clock(monotonic: i32, nanos: u64*) -> i64 {
+    unsafe {
+        if (monotonic == 0) {
+            let time = FileTime{low: 0, high: 0};
+            GetSystemTimePreciseAsFileTime(&time);
+            let ticks = ((time.high as u64) << 32) | (time.low as u64);
+            if (ticks < 116444736000000000) { return -75; }
+            let elapsed = ticks - 116444736000000000;
+            if (elapsed > 184467440737095516) { return -75; }
+            *nanos = elapsed * 100;
+            return 0;
+        }
+        let count: i64 = 0;
+        let frequency: i64 = 0;
+        if (QueryPerformanceCounter(&count) == 0 or QueryPerformanceFrequency(&frequency) == 0) { return -5; }
+        if (count < 0 or frequency <= 0) { return -75; }
+        let seconds = (count / frequency) as u64;
+        let remainder = (count % frequency) as u64;
+        if (seconds > 18446744073 or remainder > 18446744073) { return -75; }
+        let fraction = remainder * 1000000000 / (frequency as u64);
+        let whole = seconds * 1000000000;
+        if (fraction > 18446744073709551615 - whole) { return -75; }
+        *nanos = whole + fraction;
+        return 0;
+    }
+}
+
+pub unsafe func sleep(millis: u64) -> i64 {
+    unsafe {
+        let remaining = millis;
+        while (remaining > 4294967294) { Sleep(4294967294); remaining -= 4294967294; }
+        Sleep(remaining as u32);
+        return 0;
+    }
+}
+
+pub unsafe func random(bytes: u8*, length: usize) -> i64 {
+    unsafe {
+        let offset: usize = 0;
+        while (offset < length) {
+            let count = length - offset;
+            if (count > 4294967295) { count = 4294967295; }
+            if (BCryptGenRandom(null, bytes + offset, count as u32, 2) < 0) { return -5; }
+            offset += count;
+        }
+        return 0;
+    }
+}

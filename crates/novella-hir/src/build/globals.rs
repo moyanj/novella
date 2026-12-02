@@ -338,6 +338,11 @@ fn constant(
             }
             Literal::Boolean(value) => Ok(HirOperand::BoolConst(*value)),
             Literal::Null => Ok(HirOperand::Null),
+            Literal::String(raw) if super::operators::same_cstr_struct(sema, expected) => {
+                novella_core::string::decode_string_literal(raw)
+                    .map(|text| HirOperand::StaticString(text.into_bytes()))
+                    .map_err(|_| fail())
+            }
             _ => Err(fail()),
         },
         Expression::Paren { expr, .. } => {

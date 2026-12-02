@@ -1,8 +1,11 @@
-// UTF-16 字符串。系统边界仅为托管运行时的分配、释放与终止。
-from "ffi" import novella_rt_malloc, novella_rt_free, novella_rt_abort;
+// UTF-8 字符串。系统边界仅为托管运行时的分配、释放与终止。
+from "std:core/cstr" import CStr, Text;
+from "std:core/utf8" import isValid;
+from "std:collections/vector" import Vector;
+from "std:sys/ffi" import novella_rt_malloc, novella_rt_free, novella_rt_abort;
 
-pub class String {
-    pri data: u16*;
+pub class String(Text) {
+    pri data: u8*;
     pri len: usize;
 
     pub func __init(self) {
@@ -13,6 +16,138 @@ pub class String {
     pub func __destroy(self) {
         unsafe {
             novella_rt_free(this.data);
+        }
+    }
+
+    pub func startsWith<T: Text>(self, prefix: T) -> boolean {
+        let length = prefix.length();
+        if (length > this.len) { return false; }
+        let index: usize = 0;
+        unsafe {
+            while (index < length) {
+                if (this.data[index] != prefix.unitAt(index)) { return false; }
+                index += 1;
+            }
+        }
+        return true;
+    }
+
+    pub func endsWith<T: Text>(self, suffix: T) -> boolean {
+        let length = suffix.length();
+        if (length > this.len) { return false; }
+        let start = this.len - length;
+        let index: usize = 0;
+        unsafe {
+            while (index < length) {
+                if (this.data[start + index] != suffix.unitAt(index)) { return false; }
+                index += 1;
+            }
+        }
+        return true;
+    }
+
+    // 返回 UTF-8 字节偏移；未找到返回 -1，空模式返回 0。
+    pub func find<T: Text>(self, pattern: T) -> isize {
+        let length = pattern.length();
+        if (length > this.len) { return -1; }
+        let start: usize = 0;
+        unsafe {
+            while (start <= this.len - length) {
+                let index: usize = 0;
+                while (index < length and this.data[start + index] == pattern.unitAt(index)) { index += 1; }
+                if (index == length) { return start as isize; }
+                start += 1;
+            }
+        }
+        return -1;
+    }
+
+    pub func contains<T: Text>(self, pattern: T) -> boolean { return this.find(pattern) >= 0; }
+
+    // 仅处理 ASCII 空白；不把 Unicode 空白判断伪装成已实现。
+    pub func trimAscii(self) -> String {
+        let start: usize = 0;
+        let end = this.len;
+        unsafe {
+            while (start < end and String.asciiWhitespace(this.data[start])) { start += 1; }
+            while (end > start and String.asciiWhitespace(this.data[end - 1])) { end -= 1; }
+        }
+        return this.slice(start, end - start);
+    }
+
+    pri static func asciiWhitespace(value: u8) -> boolean {
+        return value == 32 or (value >= 9 and value <= 13);
+    }
+
+    // 按非空 UTF-8 分隔符切分，保留首尾和相邻分隔符之间的空项。
+    pub func split(self, separator: String) -> Vector<String> {
+        if (separator.length() == 0) { unsafe { novella_rt_abort(); } return null; }
+        let result = new Vector<String>();
+        let start: usize = 0;
+        let cursor: usize = 0;
+        while (cursor <= this.len) {
+            let matched = separator.length() <= this.len - cursor;
+            let index: usize = 0;
+            unsafe {
+                while (matched and index < separator.length()) {
+                    if (this.data[cursor + index] != separator.data[index]) { matched = false; }
+                    index += 1;
+                }
+            }
+            if (matched) {
+                result.push(this.slice(start, cursor - start));
+                cursor += separator.length();
+                start = cursor;
+            } else { cursor += 1; }
+        }
+        result.push(this.slice(start, this.len - start));
+        return result;
+    }
+
+    // 按显式长度复制字面量，保留内嵌零；无需扫描终止符。
+    pub static func fromLiteral(value: CStr) -> String {
+        let result = new String();
+        result.len = value.length();
+        if (result.len == 0) { return result; }
+        unsafe {
+            result.data = novella_rt_malloc(result.len) as u8*;
+            if (result.data == null) { novella_rt_abort(); return null; }
+            let index: usize = 0;
+            while (index < result.len) {
+                result.data[index] = value.unitAt(index);
+                index += 1;
+            }
+        }
+        return result;
+    }
+
+    // 指针必须覆盖 length 个可读字节；非法 UTF-8 返回 false，不构造非法 String。
+    pub static unsafe func fromUtf8(bytes: u8*, length: usize) -> (boolean, String) {
+        let empty: String = null;
+        unsafe {
+            if (!isValid(bytes, length)) { return (false, empty); }
+            let result = new String();
+            result.len = length;
+            if (length == 0) { return (true, result); }
+            result.data = novella_rt_malloc(length) as u8*;
+            if (result.data == null) { novella_rt_abort(); return (false, empty); }
+            let index: usize = 0;
+            while (index < length) {
+                result.data[index] = bytes[index];
+                index += 1;
+            }
+            return (true, result);
+        }
+    }
+
+    // 指针必须指向可读且以零结尾的 C 字符串；内嵌零按 C 语义截断。
+    pub static unsafe func fromCString(bytes: u8*) -> (boolean, String) {
+        let empty: String = null;
+        if (bytes == null) { return (false, empty); }
+        let length: usize = 0;
+        unsafe {
+            while (bytes[length] != 0) { length += 1; }
+            return String.fromUtf8(bytes, length);
         }
     }
 
@@ -27,13 +162,13 @@ pub class String {
         let result = new String();
         result.len = digits;
         unsafe {
-            result.data = novella_rt_malloc(digits * 2) as u16*;
+            result.data = novella_rt_malloc(digits) as u8*;
             if (result.data == null) { novella_rt_abort(); return null; }
             remaining = value;
             let index = digits;
             while (index > 0) {
                 index -= 1;
-                result.data[index] = ((remaining % 10) as u16) + 48;
+                result.data[index] = ((remaining % 10) as u8) + 48;
                 remaining /= 10;
             }
         }
@@ -44,12 +179,12 @@ pub class String {
         if (value >= 0) { return String.fromUnsigned(value as u64); }
         // 避免对 i64 最小值直接取负；先平移一个单位再还原无符号幅值。
         let magnitude: u64 = (-(value + 1) as u64) + 1;
-        return "-" + String.fromUnsigned(magnitude);
+        return String.fromLiteral("-").concat(String.fromUnsigned(magnitude));
     }
 
     pub static func fromBoolean(value: boolean) -> String {
-        if (value) { return "true"; }
-        return "false";
+        if (value) { return String.fromLiteral("true"); }
+        return String.fromLiteral("false");
     }
 
     // g 格式有效数字：f32 用 9 位、f64 用 17 位；包含负零、inf 和 nan。
@@ -105,15 +240,15 @@ pub class String {
             let mantissa = bits & 0x000fffffffffffff;
             if (encodedExponent == 2047) {
                 if (mantissa != 0) {
-                    if (negative) { return "-nan"; }
-                    return "nan";
+                    if (negative) { return String.fromLiteral("-nan"); }
+                    return String.fromLiteral("nan");
                 }
-                if (negative) { return "-inf"; }
-                return "inf";
+                if (negative) { return String.fromLiteral("-inf"); }
+                return String.fromLiteral("inf");
             }
             if (encodedExponent == 0 and mantissa == 0) {
-                if (negative) { return "-0"; }
-                return "0";
+                if (negative) { return String.fromLiteral("-0"); }
+                return String.fromLiteral("0");
             }
 
             let binaryExponent: i32 = -1074;
@@ -213,11 +348,11 @@ pub class String {
                 significant /= 10;
                 kept -= 1;
             }
-            let digits: u16[17] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let digits: u8[17] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
             index = kept;
             while (index > 0) {
                 index -= 1;
-                digits[index] = ((significant % 10) as u16) + 48;
+                digits[index] = ((significant % 10) as u8) + 48;
                 significant /= 10;
             }
 
@@ -241,7 +376,7 @@ pub class String {
             if (negative) { count += 1; }
             let result = new String();
             result.len = count;
-            result.data = novella_rt_malloc(count * 2) as u16*;
+            result.data = novella_rt_malloc(count) as u8*;
             if (result.data == null) { novella_rt_abort(); return null; }
             let out: usize = 0;
             if (negative) {
@@ -268,7 +403,7 @@ pub class String {
                 let divisor: i32 = 10;
                 if (exponentMagnitude >= 100) { divisor = 100; }
                 while (divisor != 0) {
-                    result.data[out] = ((exponentMagnitude / divisor) as u16) + 48;
+                    result.data[out] = ((exponentMagnitude / divisor) as u8) + 48;
                     exponentMagnitude %= divisor;
                     divisor /= 10;
                     out += 1;
@@ -305,16 +440,24 @@ pub class String {
         }
     }
 
-    // 长度和切片下标均以 UTF-16 码元计。
+    // 长度与下标均以 UTF-8 字节计；slice 仅接受码点边界。
     pub func length(self) -> usize {
         return this.len;
     }
 
-    pub func byteLength(self) -> usize {
-        return this.len * 2;
+    pub func isCharBoundary(self, index: usize) -> boolean {
+        if (index == this.len) { return true; }
+        if (index > this.len) { return false; }
+        return (this.codeUnitAt(index) & 0xC0) != 0x80;
     }
 
-    pub func codeUnitAt(self, index: usize) -> u16 {
+    pub func isEmpty(self) -> boolean { return this.len == 0; }
+
+    pub func byteLength(self) -> usize {
+        return this.len;
+    }
+
+    pub func codeUnitAt(self, index: usize) -> u8 {
         if (index >= this.len) {
             unsafe { novella_rt_abort(); }
             return 0;
@@ -322,7 +465,7 @@ pub class String {
         unsafe { return this.data[index]; }
     }
 
-    pub func __getitem(self, index: usize) -> u16 {
+    pub func __getitem(self, index: usize) -> u8 {
         return this.codeUnitAt(index);
     }
 
@@ -334,19 +477,13 @@ pub class String {
         return this.concat(other);
     }
 
+    // UTF-8 续字节不计为新的 Unicode 标量。
     pub func charCount(self) -> usize {
         let count: usize = 0;
         let index: usize = 0;
         while (index < this.len) {
-            let unit = this.codeUnitAt(index);
+            if ((this.codeUnitAt(index) & 0xC0) != 0x80) { count += 1; }
             index += 1;
-            if (unit >= 0xD800 and unit <= 0xDBFF and index < this.len) {
-                let next = this.codeUnitAt(index);
-                if (next >= 0xDC00 and next <= 0xDFFF) {
-                    index += 1;
-                }
-            }
-            count += 1;
         }
         return count;
     }
@@ -383,7 +520,7 @@ pub class String {
             unsafe { novella_rt_abort(); }
             return null;
         }
-        let limit: usize = ((-1 as isize) as usize) / 2;
+        let limit: usize = ((-1 as isize) as usize);
         if (this.len > limit or other.len > limit - this.len) {
             unsafe { novella_rt_abort(); }
             return null;
@@ -392,7 +529,7 @@ pub class String {
         result.len = this.len + other.len;
         if (result.len == 0) { return result; }
         unsafe {
-            result.data = novella_rt_malloc(result.len * 2) as u16*;
+            result.data = novella_rt_malloc(result.len) as u8*;
             if (result.data == null) {
                 novella_rt_abort();
                 return null;
@@ -416,11 +553,15 @@ pub class String {
             unsafe { novella_rt_abort(); }
             return null;
         }
+        if (!this.isCharBoundary(start) or !this.isCharBoundary(start + length)) {
+            unsafe { novella_rt_abort(); }
+            return null;
+        }
         let result = new String();
         result.len = length;
         if (length == 0) { return result; }
         unsafe {
-            result.data = novella_rt_malloc(length * 2) as u16*;
+            result.data = novella_rt_malloc(length) as u8*;
             if (result.data == null) {
                 novella_rt_abort();
                 return null;
@@ -434,71 +575,26 @@ pub class String {
         return result;
     }
 
-    // ---- 码元读写（供 `std:io` 等定义环境外的模块使用）----
+    // ---- 字节读写（供定义模块外的代码使用）----
     // 字段是 `pri`，只有定义环境（本文件）能直接读写，因此与编码相关的字节访问
     // 以成员方法形式提供，外部模块只看到安全签名。
 
-    // 以 `u16` 读出第 `index` 个码元（不越界校验，调用方须保证 `index < length()`）。
-    pub unsafe func unitAt(self, index: usize) -> u16 {
-        let unit: u16 = 0;
+    // 读出第 index 个 UTF-8 字节，不检查边界；调用方保证 index < length()。
+    pub unsafe func unitAt(self, index: usize) -> u8 {
+        let unit: u8 = 0;
         unsafe { unit = this.data[index]; }
         return unit;
     }
 
-    // 把全部码元按 UTF-8 写入 `out`，返回写入的字节数；孤立代理码元写 U+FFFD。
-    // `out` 至少需要 `length() * 3 + 4` 字节。
-    pri unsafe func encodeUtf8(self, out: u8*) -> usize {
-        unsafe {
-            let used: usize = 0;
-            let index: usize = 0;
-            while (index < this.len) {
-                let unit = this.unitAt(index);
-                index += 1;
-                let code: u32 = unit as u32;
-                if (unit >= 0xD800 and unit <= 0xDBFF) {
-                    let lone: boolean = true;
-                    if (index < this.len) {
-                        let next = this.unitAt(index);
-                        if (next >= 0xDC00 and next <= 0xDFFF) {
-                            lone = false;
-                            index += 1;
-                            code = 0x10000 + ((code - 0xD800) << 10) + ((next as u32) - 0xDC00);
-                        }
-                    }
-                    if (lone) {
-                        code = 0xFFFD;
-                    }
-                } else if (unit >= 0xDC00 and unit <= 0xDFFF) {
-                    code = 0xFFFD;
-                }
-                let at = used;
-                if (code < 0x80) {
-                    out[at] = code as u8;
-                    used += 1;
-                } else if (code < 0x800) {
-                    out[at] = (0xC0 + (code >> 6)) as u8;
-                    out[at + 1] = (0x80 + (code & 0x3F)) as u8;
-                    used += 2;
-                } else if (code < 0x10000) {
-                    out[at] = (0xE0 + (code >> 12)) as u8;
-                    out[at + 1] = (0x80 + ((code >> 6) & 0x3F)) as u8;
-                    out[at + 2] = (0x80 + (code & 0x3F)) as u8;
-                    used += 3;
-                } else {
-                    out[at] = (0xF0 + (code >> 18)) as u8;
-                    out[at + 1] = (0x80 + ((code >> 12) & 0x3F)) as u8;
-                    out[at + 2] = (0x80 + ((code >> 6) & 0x3F)) as u8;
-                    out[at + 3] = (0x80 + (code & 0x3F)) as u8;
-                    used += 4;
-                }
-            }
-            return used;
-        }
-    }
-
-    // 以 UTF-8 字节写出自身，返回字节数。
-    // unsafe 契约：out 指向至少 length() * 3 + 4 字节可写空间，且不与原串存储重叠。
+    // 调用方保证 out 指向至少 length() 字节的可写、不重叠空间。
     pub unsafe func writeUtf8(self, out: u8*) -> usize {
-        unsafe { return this.encodeUtf8(out); }
+        let index: usize = 0;
+        unsafe {
+            while (index < this.len) {
+                out[index] = this.data[index];
+                index += 1;
+            }
+        }
+        return this.len;
     }
 }

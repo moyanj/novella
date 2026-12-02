@@ -1,0 +1,75 @@
+// Windows CRT 引号规则由 Novella 解释；不依赖 ANSI argv 或 shell 执行。
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/result" import Result, ok, err;
+from "std:alloc/utf16" import fromWide;
+from "std:collections/vector" import Vector;
+from "std:core/cstr" import Text;
+@cfg(target_os = "windows")
+from "std:sys/windows/abi" import GetCommandLineW;
+
+pri func separator(value: u8) -> boolean { return value == 32 or value == 9; }
+
+// 独立于 OS 的纯解析器也用于跨平台回归测试。argv[0] 使用 CRT 的特殊规则。
+pub func parseCommandLine<T: Text>(command: T) -> Vector<Bytes> {
+    let input = Bytes.fromText(command);
+    let arguments = new Vector<Bytes>();
+    let position: usize = 0;
+    if (input.isEmpty()) { return arguments; }
+    let first = new Bytes();
+    let quoted = false;
+    while (position < input.length()) {
+        let value = input.get(position).unwrap();
+        if (value == 34) { quoted = !quoted; }
+        else if (!quoted and separator(value)) { break; }
+        else { first.push(value); }
+        position += 1;
+    }
+    arguments.push(first);
+    while (position < input.length()) {
+        while (position < input.length() and separator(input.get(position).unwrap())) { position += 1; }
+        if (position == input.length()) { break; }
+        let argument = new Bytes();
+        quoted = false;
+        while (position < input.length()) {
+            let slashes: usize = 0;
+            while (position < input.length() and input.get(position).unwrap() == 92) {
+                slashes += 1;
+                position += 1;
+            }
+            if (position < input.length() and input.get(position).unwrap() == 34) {
+                let pairs = slashes / 2;
+                let index: usize = 0;
+                while (index < pairs) { argument.push(92); index += 1; }
+                position += 1;
+                if (slashes % 2 == 1) { argument.push(34); }
+                else if (quoted and position < input.length() and input.get(position).unwrap() == 34) {
+                    argument.push(34);
+                    position += 1;
+                } else { quoted = !quoted; }
+            } else {
+                let index: usize = 0;
+                while (index < slashes) { argument.push(92); index += 1; }
+                if (position == input.length()) { break; }
+                let value = input.get(position).unwrap();
+                if (!quoted and separator(value)) { break; }
+                argument.push(value);
+                position += 1;
+            }
+        }
+        arguments.push(argument);
+    }
+    return arguments;
+}
+
+@cfg(target_os = "windows")
+pub func argsBytes() -> Result<Vector<Bytes>, i32> {
+    unsafe {
+        let command = GetCommandLineW();
+        let length: usize = 0;
+        while (command[length] != 0) { length += 1; }
+        let decoded = fromWide(command, length);
+        if (decoded.isErr()) { return err<Vector<Bytes>, i32>(decoded.unwrapErr()); }
+        let text = decoded.unwrap().toString().unwrap();
+        return ok<Vector<Bytes>, i32>(parseCommandLine(text));
+    }
+}

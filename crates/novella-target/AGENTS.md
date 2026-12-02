@@ -13,7 +13,7 @@ src/
 ├── selector.rs   # 内置/清单/文件路径选择器
 ├── resolved.rs   # 清单 build 配置与目标合并
 ├── query.rs      # --print target-list / target-spec-json
-└── builtin/      # base.json + 两个内置目标 JSON + merge.rs / mod.rs
+└── builtin/      # base.json + 六个宿主/一个裸机目标 JSON + merge.rs / mod.rs
 ```
 
 ## WHERE TO LOOK

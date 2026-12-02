@@ -10,7 +10,7 @@ use std::{
 
 const MATH_PROGRAM: &str = r#"
 @no_alloc;
-from "std:math" import fabs, trunc, ceil, floor, round, sqrt;
+from "std:core/math" import fabs, trunc, ceil, floor, round, sqrt;
 
 // 测试传输只依赖宿主字节流，不使用 libc/libm 的数学运算或浮点格式化。
 extern func read(fd: i32, buffer: u8*, size: usize) -> isize;

@@ -143,25 +143,25 @@ fn actual_std_unsafe_apis_reject_safe_calls_and_reexports() {
     for (name, import, helpers, body) in [
         (
             "copy",
-            "pub from \"std:mem\" import copy;",
+            "pub from \"std:core/mem\" import copy;",
             "",
             "let src: u8[1] = [1]; let dst: u8[1] = [0]; copy(dst, src, 1);",
         ),
         (
             "all",
-            "pub from \"std:algorithm\" import all;",
+            "pub from \"std:core/algorithm\" import all;",
             "func positive(value: int) -> boolean { return value > 0; }",
             "let items: int[1] = [1]; all<int>(items, 1, positive);",
         ),
         (
             "unitAt",
-            "pub from \"std:string\" import String;",
+            "pub from \"std:alloc/string\" import String;",
             "",
             "let text = String.fromInteger(1); text.unitAt(0);",
         ),
         (
             "writeUtf8",
-            "pub from \"std:string\" import String;",
+            "pub from \"std:alloc/string\" import String;",
             "",
             "let text = String.fromInteger(1); let bytes: u8[1] = [0]; text.writeUtf8(bytes);",
         ),
@@ -238,6 +238,50 @@ fn unsafe_string_protocol_and_main_cannot_run_implicitly() {
         assert!(
             diagnostics.contains("NVL3004"),
             "应报unsafe诊断：{diagnostics}"
+        );
+    }
+}
+
+#[test]
+fn literal_storage_cannot_be_forged_or_exposed_by_safe_code() {
+    let temporary = tempfile::tempdir().expect("创建字面量安全负例目录");
+    for (name, body, diagnostic) in [
+        ("pointer", "let pointer = \"abc\".asPointer();", "NVL3004"),
+        ("unchecked", "let byte = \"abc\".unitAt(99);", "NVL3004"),
+        ("field", "let text = \"abc\"; text.len = 99;", "NVL3002"),
+        ("forge", "let text = CStr{data: null, len: 99};", "NVL3002"),
+        ("implicit", "let text: String = \"abc\";", "NVL3002"),
+        (
+            "wide-pointer",
+            "let pointer = toWide(\"abc\").unwrap().asPointer();",
+            "NVL3004",
+        ),
+        (
+            "wide-forge",
+            "let text = WideString{storage: new Bytes()};",
+            "NVL3002",
+        ),
+    ] {
+        let source = temporary.path().join(format!("{name}.nov"));
+        std::fs::write(
+            &source,
+            format!("from \"std:core/cstr\" import CStr;\nfrom \"std:alloc/utf16\" import WideString, toWide;\nfrom \"std:alloc/bytes\" import Bytes;\nfunc main() {{ {body} }}"),
+        )
+        .expect("写入字面量负例");
+        let output = Command::new(env!("CARGO_BIN_EXE_novella"))
+            .arg("check")
+            .arg(source)
+            .output()
+            .expect("检查字面量负例");
+        let diagnostics = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "安全代码不应通过：{name}");
+        assert!(
+            diagnostics.contains(diagnostic),
+            "{name} 诊断错误：{diagnostics}"
+        );
+        assert!(
+            !diagnostics.contains("NVL2001"),
+            "负例不能依赖语法错误：{diagnostics}"
         );
     }
 }

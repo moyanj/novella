@@ -171,6 +171,14 @@ impl fmt::Display for LinkerFlavor {
 pub enum EmitBackend {
     #[serde(rename = "x86_64-linux")]
     X86_64Linux,
+    Aarch64Linux,
+    #[serde(rename = "x86_64-windows")]
+    X86_64Windows,
+    Aarch64Windows,
+    #[serde(rename = "x86_64-macos")]
+    X86_64Macos,
+    Aarch64Macos,
+
     #[serde(rename = "x86_64-bare")]
     X86_64Bare,
 }
@@ -179,6 +187,12 @@ impl EmitBackend {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::X86_64Linux => "x86_64-linux",
+            Self::Aarch64Linux => "aarch64-linux",
+            Self::X86_64Windows => "x86_64-windows",
+            Self::Aarch64Windows => "aarch64-windows",
+            Self::X86_64Macos => "x86_64-macos",
+            Self::Aarch64Macos => "aarch64-macos",
+
             Self::X86_64Bare => "x86_64-bare",
         }
     }
@@ -190,6 +204,12 @@ impl FromStr for EmitBackend {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "x86_64-linux" => Ok(Self::X86_64Linux),
+            "aarch64-linux" => Ok(Self::Aarch64Linux),
+            "x86_64-windows" => Ok(Self::X86_64Windows),
+            "aarch64-windows" => Ok(Self::Aarch64Windows),
+            "x86_64-macos" => Ok(Self::X86_64Macos),
+            "aarch64-macos" => Ok(Self::Aarch64Macos),
+
             "x86_64-bare" => Ok(Self::X86_64Bare),
             _ => Err(format!(
                 "不支持发射后端 `{value}`；可选 x86_64-linux 或 x86_64-bare"

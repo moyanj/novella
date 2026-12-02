@@ -72,7 +72,8 @@ mod tests {
     /// 折叠区间按行号升序。
     #[test]
     fn folding_ranges_are_sorted() {
-        let source = "import \"std:io\";\nimport \"std:math\";\n\nfunc f() {\n    return;\n}\n";
+        let source =
+            "import \"std:io\";\nimport \"std:core/math\";\n\nfunc f() {\n    return;\n}\n";
         let document = doc(source);
         let outline = &document.outline;
         let ranges = folding_ranges(outline);

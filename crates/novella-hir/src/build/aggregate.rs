@@ -335,7 +335,7 @@ impl<'a> BodyBuilder<'a> {
                 let ty = self.expr_type(span)?;
                 let dst = self.fresh_local(ty.clone());
                 block.push(HirStmt::Instr(HirInstr::StringLiteral {
-                    value: text.encode_utf16().collect(),
+                    value: text.into_bytes(),
                     ty,
                     dst,
                 }));

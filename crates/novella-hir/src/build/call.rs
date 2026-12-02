@@ -364,6 +364,22 @@ impl BodyBuilder<'_> {
                     }
                 }
             };
+            let receiver = if matches!(receiver, HirOperand::Local(_)) {
+                receiver
+            } else {
+                let ty = if matches!(target_ty, HirType::Struct(..)) {
+                    HirType::Pointer(Box::new(target_ty.clone()))
+                } else {
+                    target_ty.clone()
+                };
+                let local = self.fresh_local(ty.clone());
+                block.push(HirStmt::Instr(HirInstr::Alloc {
+                    id: local,
+                    ty,
+                    init: Some(receiver),
+                }));
+                HirOperand::Local(local)
+            };
             dyn_receiver = Some((receiver.clone(), target_ty));
             operands.push(receiver);
             HirOperand::FunctionPtr(signature.id.clone())

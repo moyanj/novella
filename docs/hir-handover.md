@@ -14,11 +14,11 @@
   显式导入即保留其模块，不因符号未使用而跳过。入口 `@no_std;` 只允许 core / alloc 层
   标准库模块参与加载，`@no_alloc;`（隐含 `@no_std;`）只允许 core 层。
 - 字符串名义身份来自 `SemaResult.string_type`，不以文件 basename 推断；`HirInstr::StringLiteral`
-  保存解码后的 UTF-16 码元。构造、内容运算、索引、格式化及原生发射已接通。
+  保存解码后的 UTF-8 字节。普通 / raw 字面量为安全静态 CStr，f-string 为 ARC String。
 - 类型读取 sema 的 `expression_types`、`annotation_types`、`declaration_types`，键均为 `(ModuleId, Span)`。分别提供表达式、已解析注解、变量最终绑定类型与顶层函数签名。HIR 不重新解析类型名或用初始化表达式冒充声明类型。
 - Unknown / Error、联合、未完成单态化的类型以及无上下文的未定型类型明确拒绝；字面量可由声明、返回值、实参等上下文定型，数组与元组递归传递期望类型。
 - 用户确认：`p ?? backup` 非空时返回指针 `p`，为空才执行并返回 `backup`；不隐式解引用，读取内容另写 `*`。sema 已同步保留指针结果并检查备用值类型。
-- codegen 只消费 HIR，不直连 AST。String 为拥有 UTF-16 缓冲区的 class；定长数组类型携带长度，LLVM 布局为 `[N x T]`，没有运行时头部或分配。
+- codegen 只消费 HIR，不直连 AST。String 为拥有 UTF-8 缓冲区的 class；定长数组类型携带长度，LLVM 布局为 `[N x T]`，没有运行时头部或分配。
 
 ## 2. P1 已完成
 
@@ -156,5 +156,5 @@ TypeView::Error 与 Unknown 分离，std 不再产生 External。
 - HirStmt::ReleaseTemps 标记完整表达式结束；结构化块及循环跳转清理拥有值，C-for init 独立成块。
 - class 使用强计数，定长数组、struct 和 tuple 复制递归维护拥有成员。weak 保存控制块；FieldLoad upgrade，FieldStore 先创建新 handle 再释放旧 handle，禁止 weak 取址。完整表达式和词法作用域退出时从活动所有权集合移除已释放的槽位；独占初始化结果可用 `Adopt` 移交给具名槽。
 - 析构顺序为用户析构、本类字段逆序、父类包装；析构 self 不得逃逸，也不得调用自身实例方法以防间接复活。
-- f-string 消费 sema 保存的已检查插值 AST，不重新解析。普通/raw 为 UTF-16 String，byte 为 u8[]；String 索引只读返回 u16，内容运算调用 std 方法。
+- f-string 消费 sema 保存的已检查插值 AST，不重新解析。普通/raw 为静态 UTF-8 CStr，byte 为 u8[]；String 索引只读返回 u8，切片检查 UTF-8 边界，内容运算调用 std 方法。
 - 原生验证及限制见 [String/ARC 交接](ai-handover-string-arc.md)；早期验证数字与拒绝清单是历史记录，以本次修订为准。

@@ -1,0 +1,35 @@
+{% extends "main.html" %}
+{% block content %}
+<section class="novella-home" aria-labelledby="home-title">
+  <div class="hero-kicker"><span class="status-dot"></span> A LANGUAGE CLOSE TO THE MACHINE <span>中文手册 / 0.1</span></div>
+  <div class="hero-layout">
+    <div class="hero-copy">
+      <div class="hero-wordmark" aria-hidden="true">Novella<span>.</span></div>
+      <h1 id="home-title">写得清楚，<br>运行得直接。</h1>
+      <p>熟悉的语法，明确的内存边界。<br>从日常对象到原始指针，编译为原生机器码。</p>
+      <div class="hero-actions">
+        <a class="hero-primary" href="{{ 'getting-started/' | url }}">写下第一个程序 <span aria-hidden="true">↗</span></a>
+        <a class="hero-secondary" href="{{ 'language/basics/' | url }}">阅读语言手册 <span aria-hidden="true">→</span></a>
+      </div>
+    </div>
+    <div class="hero-source">
+      <div class="source-caption"><span><span class="source-dot"></span> hello.nov</span><span>NATIVE / x86-64</span></div>
+      <pre aria-label="Novella 示例代码"><code><span class="code-muted">// 从一个想法，到一段原生代码。</span>
+<span class="code-keyword">struct</span> Point {
+    <span class="code-keyword">pub</span> x: <span class="code-type">i32</span>;
+    <span class="code-keyword">pub</span> y: <span class="code-type">i32</span>;
+}
+
+<span class="code-keyword">func</span> main() -&gt; <span class="code-type">int</span> {
+    <span class="code-keyword">let</span> point = Point{ x: <span class="code-number">20</span>, y: <span class="code-number">22</span> };
+    println(<span class="code-string">f"answer = {point.x + point.y}"</span>);
+    <span class="code-keyword">return</span> <span class="code-number">0</span>;
+}</code></pre>
+      <div class="source-result"><span aria-hidden="true">↳</span> answer = 42 <span class="result-success">退出 0</span></div>
+      <div class="source-footnote">值语义 · 静态类型 · 原生编译</div>
+    </div>
+  </div>
+  <div class="hero-strip"><span>熟悉的表达 <b>TypeScript 风格语法</b></span><span>明确的所有权 <b>ARC + 值语义</b></span><span>可见的边界 <b>显式 unsafe</b></span></div>
+</section>
+{{ page.content }}
+{% endblock %}

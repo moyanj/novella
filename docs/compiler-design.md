@@ -280,7 +280,7 @@ small/kernel 模型、无红区与无浮点/SIMD 环境；具体契约见 [裸�
 - 整数加减乘按位宽回绕；除零、有符号最小值除以 `-1`（含取余）或移位量越界时陷阱，避免发射可执行的 LLVM 未定义操作。
 - hosted `main` 返回 `int` 作为进程状态，`void` 通过入口包装返回 `0`；`@no_main` 禁止入口包装，
   `@export("symbol")` 以 C ABI 导出函数，其余 Novella 符号在目标文件内部可见。
-- 已支持 f16/f32/f64 基本运算、数值提升、指针算术、struct/tuple/数组、动态 UTF-16 String、class ARC 与 weak。定长数组只内联存储元素，长度是类型信息；索引越界触发陷阱。struct、tuple 和数组复制递归维护拥有成员。
+- 已支持 f16/f32/f64 基本运算、数值提升、指针算术、struct/tuple/数组、安全静态 UTF-8 CStr、动态 UTF-8 String、class ARC 与 weak。定长数组只内联存储元素，长度是类型信息；索引越界触发陷阱。struct、tuple 和数组复制递归维护拥有成员。
 - 无托管全局支持零初始化、标量/指针/struct 常量初值与取址；不执行动态初始化。
 - `dyn` 值由载荷指针和常量见证表指针组成；class 沿用对象 ARC，struct 装箱时复制并保留托管成员。聚合 FFI ABI、异常展开、异步与捕获闭包尚未实现。
 

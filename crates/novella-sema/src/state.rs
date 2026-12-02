@@ -66,9 +66,20 @@ pub(crate) struct Sema {
 }
 
 impl Sema {
+    pub(crate) fn cstr_type(&self) -> Option<ty::Ty> {
+        let root = self.std_root.as_deref()?;
+        let path = novella_core::path::module_key(&root.join("core/cstr.nov"));
+        let module = *self.module_by_path.get(&path)?;
+        matches!(
+            self.type_defs.get(&(module, "CStr".to_owned())),
+            Some(TypeDef::Struct(_))
+        )
+        .then(|| ty::Ty::Struct(module, "CStr".to_owned()))
+    }
+
     pub(crate) fn string_type(&self) -> Option<ty::Ty> {
         let root = self.std_root.as_deref()?;
-        let path = novella_core::path::module_key(&root.join("string.nov"));
+        let path = novella_core::path::module_key(&root.join("alloc/string.nov"));
         let module = *self.module_by_path.get(&path)?;
         matches!(
             self.type_defs.get(&(module, "String".to_owned())),

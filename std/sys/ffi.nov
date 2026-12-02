@@ -1,0 +1,9 @@
+// 通用 runtime 外部声明入口；extern 调用隐含 unsafe 契约。
+// 模块归入 alloc 层以便 String 在 @no_std + managed 下复用运行时入口；
+// 平台服务在各 sys 子目录声明；本模块不导入 OS 依赖。
+
+// 托管运行时统一对接宿主或裸机平台的分配器与终止入口。
+pub extern func novella_rt_malloc(size: usize) -> void*;
+pub extern func novella_rt_free(data: void*);
+pub extern func novella_rt_abort();
+

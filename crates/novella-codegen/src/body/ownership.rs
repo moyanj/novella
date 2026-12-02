@@ -1,8 +1,6 @@
 //! 局部所有权、对象分配与字符串物化。
 
 use super::*;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 
 impl<'ctx> Body<'ctx, '_> {
     pub(super) fn is_managed(&self, ty: &HirType) -> bool {
@@ -219,41 +217,11 @@ impl<'ctx> Body<'ctx, '_> {
 
     pub(super) fn string_literal(
         &mut self,
-        value: &[u16],
+        value: &[u8],
         ty: &HirType,
-    ) -> Result<PointerValue<'ctx>> {
-        let static_string_ty = HirType::Pointer(Box::new(HirType::Int(novella_hir::IntTy::U16)));
-        if *ty == static_string_ty {
-            let pointer_type = self.context.ptr_type(inkwell::AddressSpace::default());
-            if value.is_empty() {
-                return Ok(pointer_type.const_null());
-            }
-            let mut hasher = DefaultHasher::new();
-            value.hash(&mut hasher);
-            let name = format!("__novella_static_string_{:x}", hasher.finish());
-            let global = if let Some(global) = self.module.get_global(&name) {
-                global
-            } else {
-                let elements = value
-                    .iter()
-                    .map(|unit| self.context.i16_type().const_int(u64::from(*unit), false))
-                    .collect::<Vec<_>>();
-                let array = self.context.i16_type().const_array(&elements);
-                let global = self.module.add_global(array.get_type(), None, &name);
-                global.set_initializer(&array);
-                global.set_constant(true);
-                global
-            };
-            let zero = self.context.i64_type().const_zero();
-            let data = unsafe {
-                self.builder.build_gep(
-                    self.context.i16_type(),
-                    global.as_pointer_value(),
-                    &[zero, zero],
-                    "static_string",
-                )?
-            };
-            return Ok(data);
+    ) -> Result<BasicValueEnum<'ctx>> {
+        if matches!(ty, HirType::Struct(_, name) if name == "CStr") {
+            return crate::globals::static_string(self.context, self.module, self.types, ty, value);
         }
         let HirType::Class(_, name) = ty else {
             return Err(CodegenError(format!(
@@ -265,12 +233,12 @@ impl<'ctx> Body<'ctx, '_> {
                 "字符串字面量的目标 class 不是 std:String：{name}"
             )));
         }
-        let expected_data = HirType::Pointer(Box::new(HirType::Int(novella_hir::IntTy::U16)));
+        let expected_data = HirType::Pointer(Box::new(HirType::Int(novella_hir::IntTy::U8)));
         if self.types.field_type(ty, 0)? != expected_data
             || self.types.field_type(ty, 1)? != HirType::Int(novella_hir::IntTy::Usize)
         {
             return Err(CodegenError(
-                "std:String 必须以 UTF-16 数据指针和 usize 长度开头".into(),
+                "std:String 必须以 UTF-8 数据指针和 usize 字节长度开头".into(),
             ));
         }
         let object = self.runtime_alloc(ty)?;
@@ -295,7 +263,7 @@ impl<'ctx> Body<'ctx, '_> {
                 });
             let bytes = value
                 .len()
-                .checked_mul(std::mem::size_of::<u16>())
+                .checked_mul(std::mem::size_of::<u8>())
                 .ok_or_else(|| CodegenError("字符串字面量缓冲区大小溢出".into()))?;
             let bytes = self.context.i64_type().const_int(bytes as u64, false);
             self.builder
@@ -317,7 +285,7 @@ impl<'ctx> Body<'ctx, '_> {
             self.context.i64_type().const_int(value.len() as u64, false),
         )?;
         if !value.is_empty() {
-            let data_type = self.context.i16_type();
+            let data_type = self.context.i8_type();
             for (index, code_unit) in value.iter().copied().enumerate() {
                 // LLVM 的 opaque pointer 允许直接以元素类型进行索引。
                 let index = self.context.i64_type().const_int(index as u64, false);
@@ -329,6 +297,6 @@ impl<'ctx> Body<'ctx, '_> {
                     .build_store(slot, data_type.const_int(u64::from(code_unit), false))?;
             }
         }
-        Ok(object)
+        Ok(object.into())
     }
 }

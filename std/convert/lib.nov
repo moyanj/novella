@@ -1,0 +1,52 @@
+// 整数解析不依赖宿主 locale；错误为首个非法字节或导致溢出的字节偏移。
+from "std:core/cstr" import Text;
+from "std:alloc/result" import Result, ok, err;
+
+pri func digit(byte: u8) -> u64 {
+    if (byte >= 48 and byte <= 57) { return (byte - 48) as u64; }
+    if (byte >= 65 and byte <= 90) { return (byte - 65 + 10) as u64; }
+    if (byte >= 97 and byte <= 122) { return (byte - 97 + 10) as u64; }
+    return 36;
+}
+
+pri func magnitude<T: Text>(text: T, length: usize, start: usize, radix: u32, limit: u64) -> Result<u64, usize> {
+    if (radix < 2 or radix > 36) { return err<u64, usize>(0); }
+    if (start == length) { return err<u64, usize>(start); }
+    let value: u64 = 0;
+    let index = start;
+    let base = radix as u64;
+    while (index < length) {
+        let current: u64 = 0;
+        unsafe { current = digit(text.unitAt(index)); }
+        if (current >= base or value > (limit - current) / base) { return err<u64, usize>(index); }
+        value = value * base + current;
+        index += 1;
+    }
+    return ok<u64, usize>(value);
+}
+
+pub func parseUnsigned<T: Text>(text: T, radix: u32) -> Result<u64, usize> {
+    let length = text.length();
+    let start: usize = 0;
+    if (length > 0) { unsafe { if (text.unitAt(0) == 43) { start = 1; } } }
+    return magnitude(text, length, start, radix, 18446744073709551615);
+}
+
+pub func parseInteger<T: Text>(text: T, radix: u32) -> Result<i64, usize> {
+    let length = text.length();
+    let start: usize = 0;
+    let negative = false;
+    if (length > 0) {
+        unsafe {
+            let first = text.unitAt(0);
+            if (first == 45 or first == 43) { start = 1; negative = first == 45; }
+        }
+    }
+    let limit: u64 = 9223372036854775807;
+    if (negative) { limit += 1; }
+    let parsed = magnitude(text, length, start, radix, limit);
+    if (parsed.isErr()) { return err<i64, usize>(parsed.unwrapErr()); }
+    let value = parsed.unwrap();
+    if (negative) { return ok<i64, usize>(((0 as u64) - value) as i64); }
+    return ok<i64, usize>(value as i64);
+}

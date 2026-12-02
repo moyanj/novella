@@ -1,5 +1,9 @@
 # sema 规则覆盖矩阵与执行记录
 
+> 2026-11-29 更新：当前普通/raw 字面量为安全静态 UTF-8 CStr，String 为 UTF-8 class，
+> 下标为 u8。下方标注 2026-11-21 的 UTF-16 String 说明是历史记录；LSP 的 UTF-16 坐标仍是协议要求。
+> 标准库目录、系统模块及当前接口以 [std/README.md](../std/README.md) 为准。
+
 > 本文件是 sema 补全计划的配套交付物：**每一行 = 一条已定规则 × 一个
 > AST 变体/语义面**，状态只能填 `已实现` / `部分` / `缺失` / `待决策`，且必须有实测依据。
 > 计划 §1 的三个验收点：A 现有规则漏洞修补（S00–S08）、B 已确认语言范围覆盖
@@ -108,8 +112,8 @@
 | D14R | 字段、顶层变量按依赖定型后检查函数体 | plan S05 | `check/fields.rs` / `check/globals.rs` | 已实现 | method-first/field-first、type-first/type-last 均拒绝 i32 返回给 string；前向调用通过 | S05 |
 | D15R | 无注解字段与顶层变量的推导环诊断 | plan S05 | `resolve_field` / `globals::resolve` | 已实现 | 静态字段环、跨类型实例字段环、顶层变量环拒绝；显式注解可打断类型依赖 | S05 |
 | D16R | 条件编译指令及未知指令拒绝 | 用户补充 TD04 | `cfg.rs` / `check/decl.rs` | 已实现 | @cfg 在声明收集前筛选；其他无定义指令报 error；支持函数/类型/成员及指令块 | 设计纠偏 |
-| D16S | 禁用标准库指令 | 用户补充（2026-11-21） | `module/loader.rs` / `module/std_manifest.rs` | 已实现 | 入口独立 @no_std; 关闭 site 注入，按 modules.toml 只允许 core / alloc 层 std: 导入（alloc 需托管运行时）；未导入 std:string 时普通字符串字面量降为只读 UTF-16 指针、f-string 报错，导入后行为与常规模式一致；拒绝 std 层导入、std:exception、重复/带参/依赖模块/修饰声明或块的用法 | 无参数指令 | |
-| D16W | 禁用分配器标准库指令 | 用户补充（2026-11-27） | `module/loader.rs` / `module/std_manifest.rs` | 已实现 | 入口独立 @no_alloc; 隐含 @no_std（不注入 site、禁止 std 层），只允许 core 层 std: 导入；拒绝 alloc 层（std:string / std:ffi，即使 `--runtime managed`）、重复/带参/依赖模块/修饰声明或块；与 @no_std 同写合法 | 无参数指令 | |
+| D16S | 禁用标准库指令 | 用户补充（2026-11-21） | `module/loader.rs` / `module/std_manifest.rs` | 已实现 | 入口独立 @no_std; 关闭 site 注入，按 modules.toml 只允许 core / alloc 层 std: 导入（alloc 需托管运行时）；普通/raw 字面量始终为安全静态 UTF-8 CStr，f-string 需要导入 std:alloc/string；拒绝 std 层导入、std:exception、重复/带参/依赖模块/修饰声明或块的用法 | 无参数指令 | |
+| D16W | 禁用分配器标准库指令 | 用户补充（2026-11-27） | `module/loader.rs` / `module/std_manifest.rs` | 已实现 | 入口独立 @no_alloc; 隐含 @no_std（不注入 site、禁止 std 层），只允许 core 层 std: 导入；拒绝 alloc 层（std:alloc/string / std:sys/ffi，即使 `--runtime managed`）、重复/带参/依赖模块/修饰声明或块；与 @no_std 同写合法 | 无参数指令 | |
 | D16T | 禁用自动入口 | 裸机计划 / design §4.2 | `module/loader.rs` / `freestanding.rs` | 已实现 | @no_main 仅入口独立一次且无参；依赖、重复、带参、修饰声明或块均拒绝 | 无参数指令 |
 | D16U | C ABI 函数导出 | 裸机计划 / design §4.2 | `freestanding.rs` / `check/decl.rs` | 已实现 | @export 唯一合法符号；拒绝泛型/async/extern/无体/非顶层函数、聚合与托管 ABI、重复及 extern 碰撞 | 标量、裸指针与函数指针 |
 | D16V | 裸机目标与无托管模式 | 裸机计划 | `core::target` / `freestanding.rs` | 已实现 | 裸机强制 no_std+no_main，拒绝浮点含嵌套及 extern；runtime=none 接受无托管元素的定长数组，拒绝实际托管值/ARC/weak | 真实 file/span 定位 |
@@ -142,7 +146,7 @@
 | E19R | 空数组需 `T[0]` 上下文给出元素类型 | design §5.2.1、§7.7 | `expr/hints.rs`、`expr/aggregates.rs` | **已实现** | 定长声明、实参、返回值等位置可定型；无元素类型或长度不匹配报错 | **S03 完成** |
 | E20R | 调用：实参个数、类型、默认值；显式 unsafe / extern 的直接、间接和协议调用需 unsafe | design §4.8；§6.2 | `call.rs::check_call` + `require_safe_call` | **已实现** | 反：少参/多参/类型不符、块外不安全调用；正：安全函数可赋给 unsafe 函数类型，反向拒绝，重导出与泛型保留契约 | **S03 完成；2026-11-28 安全契约扩展** |
 | E21R | `new`：`__init` 实参检查；无 `__init` 不得传参；抽象类实例化 | design §4.6.1；plan S10b | `call.rs::check_new` + `type_defs::is_abstract_class` | **已实现** | 反：`new Shape()` 报「是抽象类…不能 new」；正：实现完抽象方法的子类可 new | **S04a 完成（D02）** |
-| E22R | 索引：定长数组 / 指针（unsafe）/ 元组字面量下标 / `__getitem` 读取协议 / `__setitem` 写入协议 | design §4.10、§6.5 | `typecheck/call.rs`、`unsafe_rules/assignment.rs` | 已实现 | 元组拒绝动态或越界下标；自定义下标写入要求 `__setitem`，复合赋值与后缀更新还要求匹配的 `__getitem`；String 下标只读，返回 UTF-16 码元 | — |
+| E22R | 索引：定长数组 / 指针（unsafe）/ 元组字面量下标 / `__getitem` 读取协议 / `__setitem` 写入协议 | design §4.10、§6.5 | `typecheck/call.rs`、`unsafe_rules/assignment.rs` | 已实现 | 元组拒绝动态或越界下标；自定义下标写入要求 `__setitem`，复合赋值与后缀更新还要求匹配的 `__getitem`；String 下标只读，返回 UTF-8 字节 u8；CStr 以安全 get 返回存在标记与字节 | — |
 | E22aR | class / struct 魔法方法运算符派发 | design §4.10 | `typecheck/magic.rs`、`unsafe_rules/operators.rs`、`unsafe_rules/assignment.rs` | 已实现 | 正向、反向、一元、比较取反、复合与后缀写回；内建短路与身份比较不变 | — |
 | E23R | 成员访问：字段 / 方法 / 自动解引用 / struct `this` 免 unsafe | design §6.5 S6；§8.4 | `member.rs::check_member_access` + `MemberHit::check_visible` | **已实现** | 反：跨模块访问非 `pub` 字段报错；正：同模块 / 类型内部 / `pub` 可访问 | **S04a 完成（D02）** |
 | E24R | 静态成员 `Type.member` | design §4.6 | `member.rs::check_static_access` | **已实现** | 反：`a.make()` 报「静态成员…请改用类型名」；`A.f()` 正常 | **S04a 完成（D02）** |

@@ -1,0 +1,52 @@
+// 可选值以私有 ARC 载荷区分 Some(null) 与 None，不读取未初始化的泛型值。
+from "std:sys/ffi" import novella_rt_abort;
+
+pri class Payload<T> {
+    pub value: T;
+    pub func __init(self, value: T) { this.value = value; }
+}
+
+pub struct Option<T> {
+    pri payload: Payload<T>;
+
+    pub func isSome(self) -> boolean { return this.payload != null; }
+    pub func isNone(self) -> boolean { return this.payload == null; }
+
+    pub func unwrap(self) -> T {
+        if (this.payload == null) { unsafe { novella_rt_abort(); } }
+        return this.payload.value;
+    }
+
+    pub func unwrapOr(self, fallback: T) -> T {
+        if (this.payload == null) { return fallback; }
+        return this.payload.value;
+    }
+
+    pub func unwrapOrElse(self, fallback: func () -> T) -> T {
+        if (this.payload == null) { return fallback(); }
+        return this.payload.value;
+    }
+
+    pub func map<U>(self, convert: func (T) -> U) -> Option<U> {
+        if (this.payload == null) { return none<U>(); }
+        return some<U>(convert(this.payload.value));
+    }
+
+    pub func andThen<U>(self, convert: func (T) -> Option<U>) -> Option<U> {
+        if (this.payload == null) { return none<U>(); }
+        return convert(this.payload.value);
+    }
+
+    pub func filter(self, predicate: func (T) -> boolean) -> Option<T> {
+        if (this.payload != null and predicate(this.payload.value)) {
+            return Option<T>{payload: this.payload};
+        }
+        return none<T>();
+    }
+}
+
+pub func some<T>(value: T) -> Option<T> {
+    return Option<T>{payload: new Payload<T>(value)};
+}
+
+pub func none<T>() -> Option<T> { return Option<T>{payload: null}; }

@@ -1,0 +1,95 @@
+// 平台无关的内部调用边界；所有缓冲、重试与资源逻辑均用 Novella 实现。
+// Linux 提供完整系统后端，Windows/macOS 已接通系统基础接口；覆盖见 std/README.md。
+@cfg(target_os = "linux")
+import "std:sys/linux";
+@cfg(target_os = "linux")
+import "std:sys/linux/process";
+@cfg(target_os = "windows")
+import "std:sys/windows/system";
+@cfg(target_os = "macos")
+import "std:sys/macos/system";
+
+@cfg(any(target_os = "windows", target_os = "macos"))
+pub unsafe func novella_host_cwd(bytes: u8*, capacity: usize) -> i64 { unsafe { return system.cwd(bytes, capacity); } }
+@cfg(any(target_os = "windows", target_os = "macos"))
+pub unsafe func novella_host_path(path: u8*, other: u8*, operation: i32) -> i64 { unsafe { return system.path(path, other, operation); } }
+@cfg(target_os = "macos")
+pub unsafe func novella_host_getenv(name: u8*) -> u8* { unsafe { return system.getEnv(name); } }
+@cfg(any(target_os = "windows", target_os = "macos"))
+pub unsafe func novella_host_setenv(name: u8*, value: u8*) -> i64 { unsafe { return system.setEnv(name, value); } }
+@cfg(any(target_os = "windows", target_os = "macos"))
+pub unsafe func novella_host_clock(monotonic: i32, nanos: u64*) -> i64 { unsafe { return system.clock(monotonic, nanos); } }
+@cfg(any(target_os = "windows", target_os = "macos"))
+pub unsafe func novella_host_sleep(millis: u64) -> i64 { unsafe { return system.sleep(millis); } }
+@cfg(any(target_os = "windows", target_os = "macos"))
+pub unsafe func novella_host_random(bytes: u8*, length: usize) -> i64 { unsafe { return system.random(bytes, length); } }
+
+@cfg(target_os = "linux")
+pub unsafe func novella_host_open(path: u8*, mode: i32) -> i64 { unsafe { return linux.open(path, mode); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_close(fd: i32) -> i64 { unsafe { return linux.close(fd); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_dup(fd: i32) -> i64 { unsafe { return linux.duplicate(fd); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_read(fd: i32, bytes: u8*, length: usize) -> i64 { unsafe { return linux.read(fd, bytes, length); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_write(fd: i32, bytes: u8*, length: usize, socket: i32) -> i64 { unsafe { return linux.write(fd, bytes, length, socket); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_seek(fd: i32, offset: i64, origin: i32) -> i64 { unsafe { return linux.seek(fd, offset, origin); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_sync(fd: i32) -> i64 { unsafe { return linux.sync(fd); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_path(path: u8*, other: u8*, operation: i32) -> i64 { unsafe { return linux.path(path, other, operation); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_metadata(path: u8*, size: u64*, kind: i32*) -> i64 { unsafe { return linux.metadata(path, size, kind); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_dir_open(path: u8*, output: void**) -> i64 { unsafe { return linux.dirOpen(path, output); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_dir_next(directory: void*, name: u8*, capacity: usize) -> i64 { unsafe { return linux.dirNext(directory, name, capacity); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_dir_close(directory: void*) -> i64 { unsafe { return linux.dirClose(directory); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_cwd(bytes: u8*, capacity: usize) -> i64 { unsafe { return linux.cwd(bytes, capacity); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_getenv(name: u8*) -> u8* { unsafe { return linux.getEnv(name); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_setenv(name: u8*, value: u8*) -> i64 { unsafe { return linux.setEnv(name, value); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_clock(monotonic: i32, nanos: u64*) -> i64 { unsafe { return linux.clock(monotonic, nanos); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_sleep(millis: u64) -> i64 { unsafe { return linux.sleep(millis); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_random(bytes: u8*, length: usize) -> i64 { unsafe { return linux.random(bytes, length); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_socket(host: u8*, service: u8*, udp: i32, passive: i32) -> i64 { unsafe { return linux.socket(host, service, udp, passive); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_lookup(host: u8*, service: u8*, output: void**) -> i64 { unsafe { return linux.lookup(host, service, output); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_lookup_next(cursor: void**, host: u8*, capacity: usize) -> i64 { unsafe { return linux.lookupNext(cursor, host, capacity); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_lookup_free(addresses: void*) { unsafe { linux.lookupFree(addresses); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_accept(fd: i32) -> i64 { unsafe { return linux.accept(fd); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_port(fd: i32) -> i64 { unsafe { return linux.port(fd); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_timeout(fd: i32, millis: u64) -> i64 { unsafe { return linux.timeout(fd, millis); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_shutdown(fd: i32) -> i64 { unsafe { return linux.shutdown(fd); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_sendto(fd: i32, bytes: u8*, length: usize, host: u8*, service: u8*) -> i64 { unsafe { return linux.sendTo(fd, bytes, length, host, service); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_recvfrom(fd: i32, bytes: u8*, capacity: usize, host: u8*, hostCapacity: usize, port: u16*) -> i64 { unsafe { return linux.receiveFrom(fd, bytes, capacity, host, hostCapacity, port); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_wait(child: i32, nonblocking: i32, status: i32*) -> i64 { unsafe { return process.wait(child, nonblocking, status); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_kill(child: i32) -> i64 { unsafe { return process.kill(child); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_pid() -> i32 { unsafe { return process.pid(); } }
+
+@cfg(target_os = "linux")
+pub unsafe func novella_host_spawn(argv: u8**, cwd: u8*, stdout: i32, stderr: i32) -> i64 { unsafe { return process.spawn(argv, cwd, stdout, stderr); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_pipe(output: i32*) -> i64 { unsafe { return process.pipe(output); } }
+@cfg(target_os = "linux")
+pub unsafe func novella_host_ready(first: i32, second: i32) -> i64 { unsafe { return process.ready(first, second); } }

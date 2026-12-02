@@ -1,0 +1,23 @@
+// OS 的 C 参数不能含内嵌 NUL；字节参数允许非 UTF-8，文本入口由 Text 保证 UTF-8。
+from "std:core/cstr" import Text;
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/result" import Result, ok, err;
+
+pub func cBytes(value: Bytes) -> Result<Bytes, i32> {
+    let length = value.length();
+    unsafe {
+        let pointer = value.asPointer();
+        let index: usize = 0;
+        while (index < length) {
+            if (pointer[index] == 0) { return err<Bytes, i32>(22); }
+            index += 1;
+        }
+    }
+    let result = value.clone();
+    result.push(0);
+    return ok<Bytes, i32>(result);
+}
+
+pub func cText<T: Text>(value: T) -> Result<Bytes, i32> {
+    return cBytes(Bytes.fromText(value));
+}

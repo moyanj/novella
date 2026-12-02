@@ -348,6 +348,8 @@ impl Parser {
                     | TokenKind::Class
                     | TokenKind::Struct
                     | TokenKind::Trait
+                    | TokenKind::Import
+                    | TokenKind::From
                     | TokenKind::Extern
                     | TokenKind::Pub
                     | TokenKind::Pri
@@ -395,7 +397,7 @@ impl Parser {
             }
             TokenKind::From | TokenKind::Import => {
                 self.advance();
-                self.parse_import(item_start, scope)
+                self.parse_import(item_start, scope, directives)
             }
             TokenKind::Type => {
                 self.advance();
@@ -472,7 +474,12 @@ impl Parser {
     ///
     /// 路径字面量支持 `别名:路径` 前缀（design.md §4.3.1）：`:` 前的别名写入
     /// [`ImportItem::prefix`]，`:` 后的逻辑路径写入 [`ImportItem::path`]（D-08）。
-    fn parse_import(&mut self, start: usize, visibility: Option<Scope>) -> Option<Item> {
+    fn parse_import(
+        &mut self,
+        start: usize,
+        visibility: Option<Scope>,
+        directives: Vec<CompilerDirective>,
+    ) -> Option<Item> {
         // 起始关键字（`from` / `import`）已被 parse_item 消费，据此区分两种形态
         let from_form = self.tokens[self.pos.saturating_sub(1)].kind == TokenKind::From;
         // 两种形态的路径都是字符串字面量
@@ -549,6 +556,7 @@ impl Parser {
             self.error_here("导入语句末尾应为 `;`");
         }
         Some(Item::Import(ImportItem {
+            directives,
             raw_path,
             prefix,
             path,
@@ -1162,7 +1170,7 @@ pub(crate) fn unquote(raw: &str) -> String {
     text.trim_matches('"').to_string()
 }
 
-/// 由导入路径推导默认的命名空间别名（取末段并去掉扩展名）：`"std/io.nov"` → `io`。
+/// 由导入路径推导默认的命名空间别名（取末段并去掉扩展名）：`"std/io/lib.nov"` → `io`。
 fn namespace_alias(path: &str) -> String {
     let last = path.rsplit(['/', '\\', '.']).find(|part| !part.is_empty());
     match last {

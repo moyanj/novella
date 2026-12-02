@@ -1,0 +1,157 @@
+// 分离链哈希表。调用方提供一致的 hash / equals：相等键必须拥有相同哈希。
+from "std:collections/vector" import Vector;
+from "std:alloc/option" import Option, some, none;
+from "std:sys/ffi" import novella_rt_abort;
+
+pri class Entry<K, V> {
+    pub key: K;
+    pub value: V;
+    pub hash: u64;
+    pub next: Entry<K, V>;
+    pub func __init(self, key: K, value: V, hash: u64, next: Entry<K, V>) {
+        this.key = key; this.value = value; this.hash = hash; this.next = next;
+    }
+}
+
+// 逐节点断链，避免大量碰撞时由 ARC 递归析构耗尽调用栈。
+pri func releaseBuckets<K, V>(buckets: Vector<Entry<K, V>>) {
+    let index: usize = 0;
+    while (index < buckets.length()) {
+        let current = buckets.get(index).unwrap();
+        while (current != null) {
+            let next = current.next;
+            current.next = null;
+            current = next;
+        }
+        index += 1;
+    }
+    buckets.clear();
+}
+
+pub class Map<K, V> {
+    pri buckets: Vector<Entry<K, V>>;
+    pri count: usize;
+    pri hash: func (K) -> u64;
+    pri equal: func (K, K) -> boolean;
+
+    pub func __init(self, hash: func (K) -> u64, equal: func (K, K) -> boolean) {
+        this.buckets = new Vector<Entry<K, V>>();
+        this.count = 0; this.hash = hash; this.equal = equal;
+    }
+
+    pub func __destroy(self) { releaseBuckets<K, V>(this.buckets); }
+
+    pub func length(self) -> usize { return this.count; }
+    pub func isEmpty(self) -> boolean { return this.count == 0; }
+
+    pri func grow(self) {
+        let capacity: usize = 8;
+        let old = this.buckets;
+        let limit = ((-1 as isize) as usize) / 2;
+        if (old.length() > limit) { unsafe { novella_rt_abort(); } return; }
+        if (old.length() > 0) { capacity = old.length() * 2; }
+        let replacement = new Vector<Entry<K, V>>();
+        replacement.reserve(capacity);
+        let index: usize = 0;
+        let empty: Entry<K, V> = null;
+        while (index < capacity) { replacement.push(empty); index += 1; }
+        index = 0;
+        while (index < old.length()) {
+            let current = old.get(index).unwrap();
+            while (current != null) {
+                let next = current.next;
+                let bucket = (current.hash % (capacity as u64)) as usize;
+                current.next = replacement.get(bucket).unwrap();
+                replacement.set(bucket, current);
+                current = next;
+            }
+            index += 1;
+        }
+        this.buckets = replacement;
+    }
+
+    pub func get(self, key: K) -> Option<V> {
+        if (this.buckets.isEmpty()) { return none<V>(); }
+        let hash = this.hash(key);
+        let bucket = (hash % (this.buckets.length() as u64)) as usize;
+        let current = this.buckets.get(bucket).unwrap();
+        while (current != null) {
+            if (current.hash == hash and this.equal(current.key, key)) { return some<V>(current.value); }
+            current = current.next;
+        }
+        return none<V>();
+    }
+
+    pub func containsKey(self, key: K) -> boolean { return this.get(key).isSome(); }
+
+    // 相同键替换值并返回旧值；新键返回 None。
+    pub func insert(self, key: K, value: V) -> Option<V> {
+        let hash = this.hash(key);
+        if (this.buckets.isEmpty()) { this.grow(); }
+        let bucket = (hash % (this.buckets.length() as u64)) as usize;
+        let current = this.buckets.get(bucket).unwrap();
+        while (current != null) {
+            if (current.hash == hash and this.equal(current.key, key)) {
+                let previous = some<V>(current.value);
+                current.value = value;
+                return previous;
+            }
+            current = current.next;
+        }
+        if (this.count >= this.buckets.length() - this.buckets.length() / 4) {
+            this.grow();
+            bucket = (hash % (this.buckets.length() as u64)) as usize;
+        }
+        let head = new Entry<K, V>(key, value, hash, this.buckets.get(bucket).unwrap());
+        this.buckets.set(bucket, head);
+        this.count += 1;
+        return none<V>();
+    }
+
+    pub func remove(self, key: K) -> Option<V> {
+        if (this.buckets.isEmpty()) { return none<V>(); }
+        let hash = this.hash(key);
+        let bucket = (hash % (this.buckets.length() as u64)) as usize;
+        let previous: Entry<K, V> = null;
+        let current = this.buckets.get(bucket).unwrap();
+        while (current != null) {
+            if (current.hash == hash and this.equal(current.key, key)) {
+                let result = some<V>(current.value);
+                if (previous == null) { this.buckets.set(bucket, current.next); }
+                else { previous.next = current.next; }
+                current.next = null;
+                this.count -= 1;
+                return result;
+            }
+            previous = current;
+            current = current.next;
+        }
+        return none<V>();
+    }
+
+    pub func keys(self) -> Vector<K> {
+        let result = new Vector<K>();
+        result.reserve(this.count);
+        let index: usize = 0;
+        while (index < this.buckets.length()) {
+            let current = this.buckets.get(index).unwrap();
+            while (current != null) { result.push(current.key); current = current.next; }
+            index += 1;
+        }
+        return result;
+    }
+
+    pub func values(self) -> Vector<V> {
+        let result = new Vector<V>();
+        result.reserve(this.count);
+        let index: usize = 0;
+        while (index < this.buckets.length()) {
+            let current = this.buckets.get(index).unwrap();
+            while (current != null) { result.push(current.value); current = current.next; }
+            index += 1;
+        }
+        return result;
+    }
+
+    pub func clear(self) { releaseBuckets<K, V>(this.buckets); this.count = 0; }
+}

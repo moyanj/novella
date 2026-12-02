@@ -51,7 +51,7 @@ let _private = 3;
 // 具名导入：from "mod" import a, b as c;
 from "std:io" import println, print as log;
 // 命名空间导入：import "mod";（命名空间成员经 MemberAccess 访问，如 math.abs(x)）
-import "std:math";
+import "std:core/math";
 
 // ============ 第 2 节  编译器指令 ============
 // directiveStatement：`@name;`（独立指令语句）与 `@name(...) { ... }`（指令块）。
@@ -338,7 +338,7 @@ pub func exprs() -> int {
     let m1 = obj.name;                // 成员访问（MemberAccess）
     let e1 = arr[0];                  // 索引访问（IndexAccess）
     let m2 = add(1, 2);               // 调用（Call）
-    // 命名空间导入的成员访问：abs 必须由 std:math 声明。
+    // 命名空间导入的成员访问：abs 必须由 std:core/math 声明。
     let m4 = math.abs(-3);
 
     // —— 一元运算 ——

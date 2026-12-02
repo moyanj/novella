@@ -28,13 +28,6 @@ pub(crate) fn validate_config(
     spec.emit
         .ok_or_else(|| format!("目标 {} 不可发射原生代码", spec.triple))?;
     spec.validate()?;
-    if !spec.is_like_linux && !spec.is_like_bare {
-        return Err(format!(
-            "目标 {} 未声明链接环境（is-like-linux / is-like-bare 均为 false）",
-            spec.triple
-        )
-        .into());
-    }
     if config.target.is_bare_metal() {
         if config.entry.is_none() || config.linker_script.is_none() {
             return Err(
@@ -66,7 +59,7 @@ pub(crate) fn write_executable(
     if artifact.requirements.managed && config.target.runtime == RuntimeMode::None {
         return Err("目标文件需要 managed runtime，但当前配置为 runtime=none".into());
     }
-    validate_object(&artifact.bytes, "编译产物")?;
+    validate_object(&artifact.bytes, "编译产物", spec)?;
     // 额外输入必须是同架构的可重定位 ELF；不接受共享库、归档或可执行文件。
     let cwd = std::env::current_dir()?;
     let extra_objects: Vec<_> = config
@@ -83,12 +76,17 @@ pub(crate) fn write_executable(
     for object in &extra_objects {
         let bytes = fs::read(object)
             .map_err(|error| format!("无法读取链接对象 '{}'：{error}", object.display()))?;
-        validate_object(&bytes, &object.display().to_string())?;
+        validate_object(&bytes, &object.display().to_string(), spec)?;
     }
     let staging = tempfile::tempdir_in(output_parent(path))?;
     let object = staging.path().join("program.o");
     fs::write(&object, &artifact.bytes)?;
-    let output = staging.path().join("artifact");
+    // MinGW 驱动会为无扩展名的输出追加 .exe，临时文件也须使用目标扩展名。
+    let output = staging.path().join(if spec.os == "windows" {
+        "artifact.exe"
+    } else {
+        "artifact"
+    });
     let bare = config.target.is_bare_metal();
     let kernel = config.target.code_model == CodeModel::Kernel;
     let linker = config
@@ -100,14 +98,68 @@ pub(crate) fn write_executable(
     // 目标描述是链接参数的唯一来源：内置裸机目标与历史命令完全一致。
     if spec.linker_flavor == LinkerFlavor::Clang {
         command.arg(format!("--target={}", spec.triple));
-    } else {
-        command.args(&spec.linker_args);
     }
     command.arg(&object).args(&extra_objects);
     if artifact.requirements.managed {
-        let managed = staging.path().join("libnovella_managed.a");
-        fs::write(&managed, novella_runtime::managed_archive(bare, kernel))?;
-        command.arg(managed);
+        if matches!(
+            spec.archive_key(config.target)?,
+            novella_target::ArchiveKey::Hosted
+        ) {
+            // 使用与最终链接相同的目标工具链；SDK/sysroot 缺失直接报告工具链错误。
+            for (name, source) in novella_runtime::SOURCE_FILES {
+                fs::write(staging.path().join(name), source)?;
+            }
+            let mut runtime_objects = Vec::new();
+            for name in ["rt", "hosted", "host", "syscall"] {
+                let source = staging.path().join(format!("{name}.c"));
+                let runtime_object = staging.path().join(format!("{name}.o"));
+                let mut compiler = Command::new(&linker);
+                if spec.linker_flavor == LinkerFlavor::Clang {
+                    compiler.arg(format!("--target={}", spec.triple));
+                }
+                let built = compiler
+                    .args([
+                        "-std=c11",
+                        "-O2",
+                        "-ffreestanding",
+                        "-fno-builtin",
+                        "-fno-stack-protector",
+                        "-c",
+                    ])
+                    .arg(&source)
+                    .arg("-o")
+                    .arg(&runtime_object)
+                    .output()?;
+                if !built.status.success() {
+                    return Err(format!(
+                        "目标 {} 的运行时构建失败：{}",
+                        spec.triple,
+                        String::from_utf8_lossy(&built.stderr).trim()
+                    )
+                    .into());
+                }
+                runtime_objects.push(runtime_object);
+            }
+            let archive = staging.path().join("libnovella_managed.a");
+            let archiver = std::env::var_os("NOVELLA_RUNTIME_AR").unwrap_or_else(|| "ar".into());
+            let archived = Command::new(archiver)
+                .arg("crsD")
+                .arg(&archive)
+                .args(&runtime_objects)
+                .output()?;
+            if !archived.status.success() {
+                return Err(format!(
+                    "运行时归档失败：{}",
+                    String::from_utf8_lossy(&archived.stderr).trim()
+                )
+                .into());
+            }
+            command.arg(archive);
+        } else {
+            let managed = staging.path().join("libnovella_managed.a");
+            fs::write(&managed, novella_runtime::managed_archive(bare, kernel))?;
+            command.arg(managed);
+        }
     }
     if bare {
         // 裸机显式提供内存操作；Linux 保持由宿主 libc 提供的原有行为。
@@ -115,6 +167,8 @@ pub(crate) fn write_executable(
         fs::write(&support, novella_runtime::support_archive(bare, kernel))?;
         command.arg(support);
     }
+    // 静态库按从左到右解析，目标系统库必须放在引用它们的对象及 runtime 之后。
+    command.args(&spec.linker_args);
     if let Some(entry) = &config.entry {
         if bare {
             command.arg("--entry").arg(entry);
@@ -170,8 +224,34 @@ fn elf(bytes: &[u8]) -> Result<object::File<'_>, Box<dyn Error>> {
     Ok(file)
 }
 
-fn validate_object(bytes: &[u8], name: &str) -> Result<(), Box<dyn Error>> {
-    let file = elf(bytes).map_err(|error| format!("链接对象 '{name}'：{error}"))?;
+fn validate_object(
+    bytes: &[u8],
+    name: &str,
+    spec: &novella_target::TargetSpec,
+) -> Result<(), Box<dyn Error>> {
+    let file = object::File::parse(bytes)?;
+    let format = match spec.os.as_str() {
+        "windows" => object::BinaryFormat::Coff,
+        "macos" => object::BinaryFormat::MachO,
+        _ => object::BinaryFormat::Elf,
+    };
+    let arch = match spec.arch.as_str() {
+        "aarch64" => object::Architecture::Aarch64,
+        _ => object::Architecture::X86_64,
+    };
+    // COFF 的头部格式固定为 32 位，CPU 位宽由 machine 字段决定；不能以 is_64 拒绝它。
+    let width_matches = format == object::BinaryFormat::Coff || file.is_64();
+    if file.format() != format
+        || file.architecture() != arch
+        || !width_matches
+        || !file.is_little_endian()
+    {
+        return Err(format!(
+            "链接对象 '{name}' 的格式或架构与目标 {} 不一致",
+            spec.triple
+        )
+        .into());
+    }
     if file.kind() != object::ObjectKind::Relocatable {
         return Err(
             format!("链接对象 '{name}' 必须为可重定位目标文件，禁止动态库或可执行文件").into(),

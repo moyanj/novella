@@ -34,7 +34,7 @@ fn string_arc_and_weak_examples() {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let temporary = tempfile::tempdir().expect("创建原生回归临时目录");
     for (name, code, stdout) in [
-        ("string-literal", 8, ""),
+        ("string-literal", 10, ""),
         ("string-ops", 11, ""),
         ("arc-weak", 0, "ABCED"),
         ("runtime-weak", 42, "APCZ"),

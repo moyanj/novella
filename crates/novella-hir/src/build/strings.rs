@@ -80,7 +80,7 @@ impl BodyBuilder<'_> {
                 novella_sema::FStringPart::Text(text) => {
                     let dst = self.fresh_local(ty.clone());
                     block.push(HirStmt::Instr(HirInstr::StringLiteral {
-                        value: text.encode_utf16().collect(),
+                        value: text.into_bytes(),
                         ty: ty.clone(),
                         dst,
                     }));
@@ -101,6 +101,8 @@ impl BodyBuilder<'_> {
                     let value = self.build_typed_expression(&expr, &actual, block)?;
                     if operators::same_string_class(self.sema, &actual) {
                         value
+                    } else if operators::same_cstr_struct(self.sema, &actual) {
+                        self.string_method_call(&ty, "fromLiteral", vec![value], span, block)?
                     } else {
                         match &actual {
                             HirType::Boolean => self.string_method_call(

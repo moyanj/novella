@@ -25,7 +25,7 @@ std/
 用户保持现有逻辑模块导入方式：
 
 ```novella
-from "std:string" import String;
+from "std:alloc/string" import String;
 
 func main() -> int {
     let text: String = "hello";

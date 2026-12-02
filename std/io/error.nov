@@ -1,0 +1,15 @@
+// 常见系统错误沿用 Linux errno；DNS、Win32 与 Darwin 保留独立错误域。
+pub const NOT_FOUND: i32 = 2;
+pub const INTERRUPTED: i32 = 4;
+pub const IO_ERROR: i32 = 5;
+pub const CLOSED_HANDLE: i32 = 9;
+pub const WOULD_BLOCK: i32 = 11;
+pub const PERMISSION_DENIED: i32 = 13;
+pub const ALREADY_EXISTS: i32 = 17;
+pub const INVALID_INPUT: i32 = 22;
+pub const INVALID_UTF8: i32 = 84;
+pub const DATAGRAM_TOO_LARGE: i32 = 90;
+pub const CONNECTION_REFUSED: i32 = 111;
+pub const TIMED_OUT: i32 = 110;
+
+pub func isDnsError(code: i32) -> boolean { return code > 65536 and code < 131072; }

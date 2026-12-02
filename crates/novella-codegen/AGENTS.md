@@ -1,7 +1,7 @@
 # novella-codegen 知识
 
 ## OVERVIEW
-唯一接触 LLVM/inkwell 的 crate：校验 HIR 与目标契约，发射 x86-64 Linux 或裸机 ELF 对象；链接由 CLI 负责。
+唯一接触 LLVM/inkwell 的 crate：校验 HIR 与目标契约，发射 x86_64/AArch64 的 ELF/COFF/Mach-O 对象；链接由 CLI 负责。
 
 ## STRUCTURE
 ```
@@ -35,4 +35,4 @@ src/
 - 不得让 LLVM/inkwell 类型出现在前端或 HIR。
 - 不得在 `emit = None` 的目标上发射代码或猜平台。
 - 不得把 extern 与 export_name 叠加，也不得使用保留符号前缀。
-- 不得声称已支持指针 → 整数转换；当前 `compile` 会明确报「暂不支持」。
+- 指针 ↔ 整数转换已由 ptrtoint/inttoptr 发射；不安全契约仍由 sema 统一检查。

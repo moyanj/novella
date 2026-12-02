@@ -4,7 +4,7 @@
 
 `@no_std;` 只控制 Novella 标准库与 site 注入，不承诺没有运行时、没有堆、没有 CRT 或 libc；
 在此基础上还可以写 `@no_alloc;`，它隐含 `@no_std;` 并进一步禁止 alloc 层标准库模块
-（`std:string`、`std:ffi`），可导入的只剩 core 层。
+（`std:alloc/string`、`std:sys/ffi`），可导入的只剩 core 层。
 裸机目标为 `x86_64-unknown-none-elf`，必须在入口模块同时声明 `@no_std;`（写更强的
 `@no_alloc;` 同样满足）和 `@no_main;`。`@no_main;` 禁止查找 Novella `main` 和生成 C `main` 包装，进程或机器的
 启动环境由调用方提供。Linux 上原来的 `@no_std; func main() -> int` 仍是 hosted 程序。
@@ -17,11 +17,11 @@
 | runtime | `none` | `managed` | 是否允许托管对象与 ARC |
 | code-model | `kernel` | `small` | 最高 2 GiB 内核地址或低地址静态模型 |
 
-裸机目标同样可以导入 core 层标准库（`std:mem`、`std:bits`、`std:algorithm` 及 `std:math` 的整数部分）；
-alloc 层（如 `std:string`）需要 `--runtime managed`，并由平台提供
+裸机目标同样可以导入 core 层标准库（`std:core/mem`、`std:core/bits`、`std:core/algorithm` 及 `std:core/math` 的整数部分）；
+alloc 层（如 `std:alloc/string`）需要 `--runtime managed`，并由平台提供
 `novella_platform_alloc` / `novella_platform_free` / `novella_platform_panic`。
-`std:io`、`std:site` 等 std 层模块在裸机不可用；`std:math` 的浮点声明与 `std:string` 的浮点格式化
-通过 `@cfg(target_has_float)` 裁剪，`std:ffi` 的宿主 `write` 通过目标条件编译移除。
+`std:io`、`std:site` 等 std 层模块在裸机不可用；`std:core/math` 的浮点声明与 `std:alloc/string` 的浮点格式化
+通过 `@cfg(target_has_float)` 裁剪，`std:sys/ffi` 的宿主 `write` 通过目标条件编译移除。
 `unsafe func` 的声明、类型关系与调用检查对所有目标一致；原始区间接口仍须在 `unsafe` 块内调用。
 
 `@no_alloc;` 只收紧标准库导入层级，不覆盖 `--runtime` 的托管对象能力：`runtime=managed`

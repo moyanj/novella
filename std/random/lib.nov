@@ -1,0 +1,37 @@
+// 系统安全随机源：Linux getrandom、Windows BCryptGenRandom、Darwin getentropy。
+// 失败向上传播，不退化成时钟种子或可预测随机源。
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/result" import Result, ok, err;
+from "std:sys/host" import novella_host_random;
+
+pub func bytes(length: usize) -> Result<Bytes, i32> {
+    let result = new Bytes();
+    result.resize(length, 0);
+    unsafe {
+        let status = novella_host_random(result.asPointer(), length);
+        if (status < 0) { return err<Bytes, i32>((-status) as i32); }
+    }
+    return ok<Bytes, i32>(result);
+}
+
+pub func nextU64() -> Result<u64, i32> {
+    let value: u64 = 0;
+    unsafe {
+        let status = novella_host_random(&value as u8*, 8);
+        if (status < 0) { return err<u64, i32>((-status) as i32); }
+    }
+    return ok<u64, i32>(value);
+}
+
+// 拒绝抽样消除取模偏差；空区间返回 EINVAL。
+pub func below(upper: u64) -> Result<u64, i32> {
+    if (upper == 0) { return err<u64, i32>(22); }
+    let threshold = ((0 as u64) - upper) % upper;
+    while (true) {
+        let sampled = nextU64();
+        if (sampled.isErr()) { return sampled; }
+        let value = sampled.unwrap();
+        if (value >= threshold) { return ok<u64, i32>(value % upper); }
+    }
+    return err<u64, i32>(5);
+}

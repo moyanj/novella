@@ -174,7 +174,8 @@ fn block(
             }
             HirStmt::Instr(instruction) => {
                 let types: Vec<&HirType> = match instruction {
-                    HirInstr::StringLiteral { .. } | HirInstr::New { .. } => {
+                    HirInstr::StringLiteral { ty, .. } => vec![ty],
+                    HirInstr::New { .. } => {
                         require(sema, module, required)?;
                         Vec::new()
                     }

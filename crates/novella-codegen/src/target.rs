@@ -11,6 +11,7 @@ use inkwell::{
 };
 use novella_core::target::RuntimeMode;
 use novella_hir::{HirProgram, HirType};
+use object::{Object, ObjectSection, ObjectSymbol};
 
 pub(crate) fn validate_type(ty: &HirType) -> Result<()> {
     match ty {
@@ -69,42 +70,37 @@ pub(crate) fn audit(
             managed = true;
         }
     }
-    let binary = buffer
-        .create_binary_file(None)
-        .map_err(|error| CodegenError(error.to_string()))?;
-    let mut source_sections = binary
-        .get_sections()
-        .ok_or_else(|| CodegenError("目标文件缺少节表".into()))?;
-    // 只检查重定位真正引用的符号，避免将 ELF 的 FILE/ABS 元数据当成 undefined。
-    while let Some(source_section) = source_sections.next_section() {
-        let mut relocations = source_section.get_relocations();
-        while let Some(relocation) = relocations.next_relocation() {
-            let symbol = relocation.get_symbol();
-            let Some(name) = symbol.get_name() else {
+    // object 统一解析 ELF/COFF/Mach-O，避免 LLVM C 迭代器把 Mach-O 的重定位
+    // 索引误作普通符号索引；只审计重定位实际引用的未定义符号。
+    let binary =
+        object::File::parse(buffer.as_slice()).map_err(|error| CodegenError(error.to_string()))?;
+    for source_section in binary.sections() {
+        for (_, relocation) in source_section.relocations() {
+            let object::RelocationTarget::Symbol(index) = relocation.target() else {
                 continue;
             };
-            let name = name.to_string_lossy();
-            if name.is_empty() {
+            let symbol = binary
+                .symbol_by_index(index)
+                .map_err(|error| CodegenError(error.to_string()))?;
+            if !symbol.is_undefined() {
                 continue;
             }
-            let mut sections = binary
-                .get_sections()
-                .ok_or_else(|| CodegenError("目标文件缺少节表".into()))?;
-            let mut defined = false;
-            while let Some(section) = sections.next_section() {
-                if section.contains_symbol(&symbol) {
-                    defined = true;
-                    break;
-                }
-            }
-            if defined {
+            let name = symbol
+                .name()
+                .map_err(|error| CodegenError(error.to_string()))?;
+            let name = if program.spec.os == "macos" {
+                name.strip_prefix('_').unwrap_or(name)
+            } else {
+                name
+            };
+            if name.is_empty() {
                 continue;
             }
             if name.starts_with("novella_rt_") {
                 managed = true;
             } else if program.target.is_bare_metal()
-                && !user_externs.contains(name.as_ref())
-                && !matches!(name.as_ref(), "memcpy" | "memmove" | "memset" | "memcmp")
+                && !user_externs.contains(name)
+                && !matches!(name, "memcpy" | "memmove" | "memset" | "memcmp")
             {
                 // 按来源区分用户 extern 与 LLVM 隐式 helper；不能按 __ 前缀误伤用户符号。
                 return Err(CodegenError(format!(
@@ -115,7 +111,7 @@ pub(crate) fn audit(
                 && (name.starts_with("_Unwind_")
                     || name.starts_with("__cxa_")
                     || matches!(
-                        name.as_ref(),
+                        name,
                         "__gxx_personality_v0"
                             | "__gxx_personality_seh0"
                             | "__gcc_personality_v0"

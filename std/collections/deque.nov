@@ -1,0 +1,67 @@
+// 可增长环形双端队列；首尾操作摊还 O(1)。
+from "std:collections/vector" import Vector;
+from "std:alloc/option" import Option, some, none;
+from "std:sys/ffi" import novella_rt_abort;
+
+pub class Deque<T> {
+    pri slots: Vector<Option<T>>;
+    pri head: usize;
+    pri count: usize;
+    pub func __init(self) {
+        this.slots = new Vector<Option<T>>(); this.head = 0; this.count = 0;
+    }
+    pub func length(self) -> usize { return this.count; }
+    pub func isEmpty(self) -> boolean { return this.count == 0; }
+    pri func position(self, index: usize) -> usize {
+        let remaining = this.slots.length() - this.head;
+        if (index >= remaining) { return index - remaining; }
+        return this.head + index;
+    }
+    pri func grow(self) {
+        if (this.count < this.slots.length()) { return; }
+        let limit = ((-1 as isize) as usize) / 2;
+        if (this.count > limit) { unsafe { novella_rt_abort(); } return; }
+        let capacity: usize = 4;
+        if (this.count > 0) { capacity = this.count * 2; }
+        let replacement = new Vector<Option<T>>();
+        replacement.reserve(capacity);
+        let index: usize = 0;
+        while (index < this.count) { replacement.push(this.get(index)); index += 1; }
+        while (index < capacity) { replacement.push(none<T>()); index += 1; }
+        this.slots = replacement;
+        this.head = 0;
+    }
+    pub func get(self, index: usize) -> Option<T> {
+        if (index >= this.count) { return none<T>(); }
+        return this.slots.get(this.position(index)).unwrap();
+    }
+    pub func pushBack(self, value: T) {
+        this.grow();
+        this.slots.set(this.position(this.count), some<T>(value));
+        this.count += 1;
+    }
+    pub func pushFront(self, value: T) {
+        this.grow();
+        if (this.head == 0) { this.head = this.slots.length(); }
+        this.head -= 1;
+        this.slots.set(this.head, some<T>(value));
+        this.count += 1;
+    }
+    pub func popFront(self) -> Option<T> {
+        if (this.count == 0) { return none<T>(); }
+        let result = this.slots.get(this.head).unwrap();
+        this.slots.set(this.head, none<T>());
+        this.head = this.position(1);
+        this.count -= 1;
+        return result;
+    }
+    pub func popBack(self) -> Option<T> {
+        if (this.count == 0) { return none<T>(); }
+        this.count -= 1;
+        let index = this.position(this.count);
+        let result = this.slots.get(index).unwrap();
+        this.slots.set(index, none<T>());
+        return result;
+    }
+    pub func clear(self) { this.slots.clear(); this.head = 0; this.count = 0; }
+}

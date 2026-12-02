@@ -1,0 +1,154 @@
+// 安全可增长序列。每个元素使用 Option 的私有 ARC 载荷，不假设 T 有默认值。
+// 代价是每次 push 分配一个载荷；缓冲区按几何级数增长，索引为 O(1)。
+from "std:alloc/option" import Option, some, none;
+from "std:core/mem" import sizeOf, copy, fill;
+from "std:sys/ffi" import novella_rt_malloc, novella_rt_free, novella_rt_abort;
+
+pub class Vector<T> {
+    pri data: Option<T>*;
+    pri len: usize;
+    pri allocated: usize;
+
+    pub func __init(self) {
+        this.data = null;
+        this.len = 0;
+        this.allocated = 0;
+    }
+
+    pub func __destroy(self) {
+        // 析构不能调用自身方法；清除槽位会释放其 ARC 载荷和嵌套托管值。
+        unsafe {
+            let index: usize = 0;
+            while (index < this.len) {
+                this.data[index] = none<T>();
+                index += 1;
+            }
+            novella_rt_free(this.data);
+        }
+    }
+
+    pub func length(self) -> usize { return this.len; }
+    pub func capacity(self) -> usize { return this.allocated; }
+    pub func isEmpty(self) -> boolean { return this.len == 0; }
+
+    pub func reserve(self, additional: usize) {
+        let limit = ((-1 as isize) as usize) / sizeOf<Option<T>>();
+        if (additional > limit - this.len) { unsafe { novella_rt_abort(); } return; }
+        let required = this.len + additional;
+        if (required <= this.allocated) { return; }
+        let capacity = this.allocated;
+        if (capacity == 0) { capacity = 4; }
+        while (capacity < required) {
+            if (capacity > limit / 2) { capacity = required; }
+            else { capacity *= 2; }
+        }
+        unsafe {
+            let bytes = capacity * sizeOf<Option<T>>();
+            let replacement = novella_rt_malloc(bytes) as Option<T>*;
+            if (replacement == null) { novella_rt_abort(); return; }
+            // 全零是 Option 的 None 表示。字节搬运转移槽位所有权，旧缓冲区只释放存储。
+            fill(replacement as u8*, 0, bytes);
+            copy(replacement as u8*, this.data as u8*, this.len * sizeOf<Option<T>>());
+            novella_rt_free(this.data);
+            this.data = replacement;
+            this.allocated = capacity;
+        }
+    }
+
+    pub func push(self, value: T) {
+        this.reserve(1);
+        unsafe { this.data[this.len] = some<T>(value); }
+        this.len += 1;
+    }
+
+    pub func get(self, index: usize) -> Option<T> {
+        if (index >= this.len) { return none<T>(); }
+        unsafe { return this.data[index]; }
+    }
+
+    pub func set(self, index: usize, value: T) -> boolean {
+        if (index >= this.len) { return false; }
+        unsafe { this.data[index] = some<T>(value); }
+        return true;
+    }
+
+    pub func pop(self) -> Option<T> {
+        if (this.len == 0) { return none<T>(); }
+        this.len -= 1;
+        unsafe {
+            let result = this.data[this.len];
+            this.data[this.len] = none<T>();
+            return result;
+        }
+    }
+
+    pub func insert(self, index: usize, value: T) -> boolean {
+        if (index > this.len) { return false; }
+        this.reserve(1);
+        unsafe {
+            let cursor = this.len;
+            while (cursor > index) {
+                this.data[cursor] = this.data[cursor - 1];
+                cursor -= 1;
+            }
+            this.data[index] = some<T>(value);
+        }
+        this.len += 1;
+        return true;
+    }
+
+    pub func remove(self, index: usize) -> Option<T> {
+        if (index >= this.len) { return none<T>(); }
+        unsafe {
+            let result = this.data[index];
+            let cursor = index;
+            while (cursor + 1 < this.len) {
+                this.data[cursor] = this.data[cursor + 1];
+                cursor += 1;
+            }
+            this.len -= 1;
+            this.data[this.len] = none<T>();
+            return result;
+        }
+    }
+
+    pub func clear(self) {
+        unsafe {
+            while (this.len > 0) {
+                this.len -= 1;
+                this.data[this.len] = none<T>();
+            }
+        }
+    }
+
+    pub func reverse(self) {
+        let left: usize = 0;
+        let right = this.len;
+        unsafe {
+            while (left < right) {
+                right -= 1;
+                let saved = this.data[left];
+                this.data[left] = this.data[right];
+                this.data[right] = saved;
+                left += 1;
+            }
+        }
+    }
+
+    // 先固定源长度，extend(this) 也只复制原有元素一次。
+    pub func extend(self, other: Vector<T>) {
+        let length = other.length();
+        this.reserve(length);
+        let index: usize = 0;
+        while (index < length) {
+            this.push(other.get(index).unwrap());
+            index += 1;
+        }
+    }
+
+    pub func clone(self) -> Vector<T> {
+        let result = new Vector<T>();
+        result.extend(this);
+        return result;
+    }
+}

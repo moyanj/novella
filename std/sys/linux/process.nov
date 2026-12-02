@@ -1,0 +1,62 @@
+// 启动所需的 glibc opaque actions 只查询大小；配置、管道与等待由 Novella 管理。
+from "std:sys/linux/numbers" import KILL, PID, PIPE, PPOLL, WAIT;
+from "std:sys/linux" import call, close, duplicate;
+from "std:sys/linux/abi" import PollFd, novella_host_actions_size, novella_host_environ, posix_spawn_file_actions_init, posix_spawn_file_actions_destroy, posix_spawn_file_actions_addchdir_np, posix_spawn_file_actions_adddup2, posix_spawnp;
+from "std:sys/ffi" import novella_rt_malloc, novella_rt_free, novella_rt_abort;
+
+pub unsafe func pipe(output: i32*) -> i64 {
+    unsafe {
+        let result = call(PIPE, output as u64, 524288, 0, 0, 0, 0);
+        if (result < 0) { return result; }
+        // 重定向之前移开 0/1/2，避免 dup2 覆盖另一条管道或使 CLOEXEC 留在标准流上。
+        let index: usize = 0;
+        while (index < 2) {
+            if (output[index] < 3) {
+                let replacement = duplicate(output[index]);
+                if (replacement < 0) { close(output[0]); close(output[1]); return replacement; }
+                close(output[index]);
+                output[index] = replacement as i32;
+            }
+            index += 1;
+        }
+    }
+    return 0;
+}
+pub unsafe func spawn(argv: u8**, cwd: u8*, stdout: i32, stderr: i32) -> i64 {
+    unsafe {
+        let actions = novella_rt_malloc(novella_host_actions_size());
+        if (actions == null) { novella_rt_abort(); return -12; }
+        let error = posix_spawn_file_actions_init(actions);
+        if (error != 0) { novella_rt_free(actions); return -(error as i64); }
+        if (cwd != null) { error = posix_spawn_file_actions_addchdir_np(actions, cwd); }
+        if (error == 0 and stdout >= 0) { error = posix_spawn_file_actions_adddup2(actions, stdout, 1); }
+        if (error == 0 and stderr >= 0) { error = posix_spawn_file_actions_adddup2(actions, stderr, 2); }
+        let child: i32 = -1;
+        if (error == 0) { error = posix_spawnp(&child, argv[0], actions, null, argv, novella_host_environ()); }
+        posix_spawn_file_actions_destroy(actions);
+        novella_rt_free(actions);
+        if (error != 0) { return -(error as i64); }
+        return child as i64;
+    }
+}
+pub unsafe func wait(child: i32, nonblocking: i32, status: i32*) -> i64 {
+    unsafe {
+        let result: i64 = -4;
+        while (result == -4) { result = call(WAIT, child as u64, status as u64, nonblocking as u64, 0, 0, 0); }
+        return result;
+    }
+}
+pub unsafe func kill(child: i32) -> i64 { unsafe { return call(KILL, child as u64, 9, 0, 0, 0, 0); } }
+pub unsafe func pid() -> i32 { unsafe { return call(PID, 0, 0, 0, 0, 0, 0) as i32; } }
+pub unsafe func ready(first: i32, second: i32) -> i64 {
+    let readers: PollFd[2] = [PollFd{fd: first, events: 1, returned: 0}, PollFd{fd: second, events: 1, returned: 0}];
+    unsafe {
+        let result: i64 = -4;
+        while (result == -4) { result = call(PPOLL, &readers[0] as u64, 2, 0, 0, 0, 0); }
+        if (result < 0) { return result; }
+        let mask: i64 = 0;
+        if (readers[0].returned != 0) { mask |= 1; }
+        if (readers[1].returned != 0) { mask |= 2; }
+        return mask;
+    }
+}

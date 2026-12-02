@@ -1,0 +1,304 @@
+// Linux 平台后端。系统调用直接返回负 errno，重试和资源策略均由 Novella 实现。
+from "std:sys/linux/numbers" import ACCEPT, BIND, CHDIR, CLOCK, CLOSE, CONNECT, FCNTL, GETCWD, GETDENTS, LISTEN, MKDIRAT, OPENAT, RANDOM, READ, RECVFROM, RENAMEAT, SEEK, SENDTO, SETSOCKOPT, SHUTDOWN, SLEEP, SOCKET, SOCKNAME, STATX, SYNC, UNLINKAT, WRITE;
+from "std:sys/linux/abi" import novella_host_syscall, Timespec, Timeval, StatxHeader, DirEntry, SocketHeader, AddressInfo, getaddrinfo, freeaddrinfo, getnameinfo, __errno_location, getenv, setenv, unsetenv;
+from "std:alloc/bytes" import Bytes;
+from "std:core/mem" import sizeOf;
+from "std:sys/ffi" import novella_rt_malloc, novella_rt_free, novella_rt_abort;
+
+pub unsafe func call(number: u64, first: u64, second: u64, third: u64, fourth: u64, fifth: u64, sixth: u64) -> i64 {
+    unsafe { return novella_host_syscall(number, first, second, third, fourth, fifth, sixth); }
+}
+
+pub unsafe func close(fd: i32) -> i64 {
+    // Linux close 返回 EINTR 时也已释放 fd，不能重试而误关新复用的句柄。
+    unsafe { return call(CLOSE, fd as u64, 0, 0, 0, 0, 0); }
+}
+pub unsafe func duplicate(fd: i32) -> i64 {
+    unsafe { return call(FCNTL, fd as u64, 1030, 3, 0, 0, 0); }
+}
+pub unsafe func read(fd: i32, bytes: u8*, length: usize) -> i64 {
+    unsafe {
+        let result = call(READ, fd as u64, bytes as u64, length as u64, 0, 0, 0);
+        while (result == -4) { result = call(READ, fd as u64, bytes as u64, length as u64, 0, 0, 0); }
+        return result;
+    }
+}
+pub unsafe func write(fd: i32, bytes: u8*, length: usize, socket: i32) -> i64 {
+    unsafe {
+        let result: i64 = -4;
+        while (result == -4) {
+            if (socket != 0) { result = call(SENDTO, fd as u64, bytes as u64, length as u64, 16384, 0, 0); }
+            else { result = call(WRITE, fd as u64, bytes as u64, length as u64, 0, 0, 0); }
+        }
+        return result;
+    }
+}
+pub unsafe func open(path: u8*, mode: i32) -> i64 {
+    let flags: u64 = 0;
+    if (mode == 1) { flags = 577; }
+    elif (mode == 2) { flags = 1089; }
+    elif (mode == 3) { flags = 193; }
+    elif (mode != 0) { return -22; }
+    unsafe {
+        let result: i64 = -4;
+        while (result == -4) { result = call(OPENAT, (-100 as i64) as u64, path as u64, flags | 524288, 438, 0, 0); }
+        return result;
+    }
+}
+pub unsafe func seek(fd: i32, offset: i64, origin: i32) -> i64 {
+    if (origin < 0 or origin > 2) { return -22; }
+    unsafe { return call(SEEK, fd as u64, offset as u64, origin as u64, 0, 0, 0); }
+}
+pub unsafe func sync(fd: i32) -> i64 { unsafe { return call(SYNC, fd as u64, 0, 0, 0, 0, 0); } }
+pub unsafe func path(name: u8*, other: u8*, operation: i32) -> i64 {
+    unsafe {
+        let at = (-100 as i64) as u64;
+        if (operation == 0) { return call(UNLINKAT, at, name as u64, 0, 0, 0, 0); }
+        if (operation == 1) { return call(MKDIRAT, at, name as u64, 511, 0, 0, 0); }
+        if (operation == 2) { return call(UNLINKAT, at, name as u64, 512, 0, 0, 0); }
+        if (operation == 3) { return call(RENAMEAT, at, name as u64, at, other as u64, 0, 0); }
+        if (operation == 4) { return call(CHDIR, name as u64, 0, 0, 0, 0, 0); }
+    }
+    return -22;
+}
+pub unsafe func metadata(path: u8*, size: u64*, kind: i32*) -> i64 {
+    let storage = new Bytes();
+    storage.resize(256, 0);
+    unsafe {
+        let result = call(STATX, (-100 as i64) as u64, path as u64, 0, 515, storage.asPointer() as u64, 0);
+        if (result < 0) { return result; }
+        let info = storage.asPointer() as StatxHeader*;
+        *size = info.size;
+        *kind = 0;
+        let mode = info.mode & 61440;
+        if (mode == 32768) { *kind = 1; }
+        elif (mode == 16384) { *kind = 2; }
+    }
+    return 0;
+}
+
+pri struct Directory { pub fd: i32; pub offset: usize; pub used: usize; pub data: u8*; }
+pub unsafe func dirOpen(path: u8*, output: void**) -> i64 {
+    unsafe {
+        let fd = call(OPENAT, (-100 as i64) as u64, path as u64, 589824, 0, 0, 0);
+        if (fd < 0) { return fd; }
+        let directory = novella_rt_malloc(sizeOf<Directory>()) as Directory*;
+        let data = novella_rt_malloc(8192) as u8*;
+        if (directory == null or data == null) { novella_rt_abort(); return -12; }
+        directory.fd = fd as i32;
+        directory.offset = 0;
+        directory.used = 0;
+        directory.data = data;
+        *output = directory as void*;
+        return 0;
+    }
+}
+pub unsafe func dirNext(opaque: void*, name: u8*, capacity: usize) -> i64 {
+    unsafe {
+        let directory = opaque as Directory*;
+        while (true) {
+            if (directory.offset == directory.used) {
+                let count = call(GETDENTS, directory.fd as u64, directory.data as u64, 8192, 0, 0, 0);
+                if (count == -4) { continue; }
+                if (count <= 0) { return count; }
+                directory.offset = 0;
+                directory.used = count as usize;
+            }
+            // 内核记录为变长结构；先验证记录范围，再读取文件名。
+            let remaining = directory.used - directory.offset;
+            if (remaining < 20) { return -5; }
+            let entry = (directory.data + directory.offset) as DirEntry*;
+            let width = entry.length as usize;
+            if (width < 20 or width > remaining) { return -5; }
+            directory.offset += width;
+            let source = &entry.name;
+            let length: usize = 0;
+            while (length < width - 19 and source[length] != 0) { length += 1; }
+            if (length == width - 19) { return -5; }
+            if (length == 1 and source[0] == 46) { continue; }
+            if (length == 2 and source[0] == 46 and source[1] == 46) { continue; }
+            if (length >= capacity) { return -36; }
+            let index: usize = 0;
+            while (index < length) { name[index] = source[index]; index += 1; }
+            name[length] = 0;
+            return length as i64;
+        }
+    }
+    return -5;
+}
+pub unsafe func dirClose(opaque: void*) -> i64 {
+    unsafe {
+        let directory = opaque as Directory*;
+        let result = close(directory.fd);
+        novella_rt_free(directory.data);
+        novella_rt_free(directory);
+        return result;
+    }
+}
+pub unsafe func cwd(bytes: u8*, capacity: usize) -> i64 {
+    unsafe {
+        let result = call(GETCWD, bytes as u64, capacity as u64, 0, 0, 0, 0);
+        if (result < 0) { return result; }
+        return result - 1;
+    }
+}
+pub unsafe func getEnv(name: u8*) -> u8* { unsafe { return getenv(name); } }
+pub unsafe func setEnv(name: u8*, value: u8*) -> i64 {
+    unsafe {
+        let result: i32 = 0;
+        if (value == null) { result = unsetenv(name); }
+        else { result = setenv(name, value, 1); }
+        if (result < 0) { return -(*__errno_location() as i64); }
+    }
+    return 0;
+}
+pub unsafe func clock(monotonic: i32, nanos: u64*) -> i64 {
+    let value = Timespec{seconds: 0, nanos: 0};
+    unsafe {
+        let result = call(CLOCK, monotonic as u64, &value as u64, 0, 0, 0, 0);
+        if (result < 0) { return result; }
+        if (value.seconds < 0 or (value.seconds as u64) > (18446744073709551615 - (value.nanos as u64)) / 1000000000) { return -75; }
+        *nanos = (value.seconds as u64) * 1000000000 + (value.nanos as u64);
+    }
+    return 0;
+}
+pub unsafe func sleep(millis: u64) -> i64 {
+    let value = Timespec{seconds: (millis / 1000) as i64, nanos: ((millis % 1000) * 1000000) as i64};
+    unsafe {
+        let result: i64 = -4;
+        while (result == -4) { result = call(SLEEP, &value as u64, &value as u64, 0, 0, 0, 0); }
+        return result;
+    }
+}
+pub unsafe func random(bytes: u8*, length: usize) -> i64 {
+    let done: usize = 0;
+    unsafe {
+        while (done < length) {
+            let result = call(RANDOM, (bytes + done) as u64, (length - done) as u64, 0, 0, 0, 0);
+            if (result == -4) { continue; }
+            if (result < 0) { return result; }
+            if (result == 0) { return -5; }
+            done += result as usize;
+        }
+    }
+    return 0;
+}
+pub unsafe func resolve(host: u8*, service: u8*, udp: i32, passive: i32, output: AddressInfo**) -> i64 {
+    let hints = AddressInfo{flags: 1024 | passive, family: 0, kind: 1 + udp, protocol: 0, length: 0, address: null, canonical: null, next: null};
+    unsafe {
+        let name = host;
+        if (name != null and *name == 0) { name = null; }
+        let result = getaddrinfo(name, service, &hints, output);
+        if (result == 0) { return 0; }
+        if (result == -11) { return -(*__errno_location() as i64); }
+        let code = result as i64;
+        if (code < 0) { code = -code; }
+        return -(65536 + code);
+    }
+}
+pub unsafe func lookup(host: u8*, service: u8*, output: void**) -> i64 {
+    unsafe { return resolve(host, service, 0, 0, output as AddressInfo**); }
+}
+pub unsafe func lookupNext(cursor: void**, host: u8*, capacity: usize) -> i64 {
+    unsafe {
+        let address = *cursor as AddressInfo*;
+        if (address == null) { return 0; }
+        if (getnameinfo(address.address, address.length, host, capacity as u32, null, 0, 1) != 0) { return -5; }
+        *cursor = address.next as void*;
+        return 1;
+    }
+}
+pub unsafe func lookupFree(addresses: void*) { unsafe { freeaddrinfo(addresses as AddressInfo*); } }
+
+pub unsafe func socket(host: u8*, service: u8*, udp: i32, passive: i32) -> i64 {
+    let addresses: AddressInfo* = null;
+    unsafe {
+        let error = resolve(host, service, udp, passive, &addresses);
+        if (error < 0) { return error; }
+        let cursor = addresses;
+        let fd: i64 = -1;
+        while (cursor != null) {
+            let address = cursor;
+            cursor = cursor.next;
+            fd = call(SOCKET, address.family as u64, (address.kind | 524288) as u64, address.protocol as u64, 0, 0, 0);
+            if (fd < 0) { error = fd; continue; }
+            if (passive != 0 and udp == 0) {
+                let enabled: i32 = 1;
+                error = call(SETSOCKOPT, fd as u64, 1, 2, &enabled as u64, 4, 0);
+                if (error < 0) { close(fd as i32); fd = -1; continue; }
+            }
+            let operation = CONNECT;
+            if (passive != 0) { operation = BIND; }
+            error = call(operation, fd as u64, address.address as u64, address.length as u64, 0, 0, 0);
+            if (error == 0 and passive != 0 and udp == 0) { error = call(LISTEN, fd as u64, 4096, 0, 0, 0, 0); }
+            if (error == 0) { break; }
+            close(fd as i32);
+            fd = -1;
+        }
+        freeaddrinfo(addresses);
+        if (fd < 0) { return error; }
+        return fd;
+    }
+}
+pub unsafe func accept(fd: i32) -> i64 {
+    unsafe {
+        let result: i64 = -4;
+        while (result == -4) { result = call(ACCEPT, fd as u64, 0, 0, 524288, 0, 0); }
+        return result;
+    }
+}
+pri unsafe func addressPort(address: u8*) -> u16 {
+    unsafe {
+        let header = address as SocketHeader*;
+        return ((header.port & 255) << 8) | (header.port >> 8);
+    }
+}
+pub unsafe func port(fd: i32) -> i64 {
+    let storage = new Bytes();
+    storage.resize(128, 0);
+    let length: u32 = 128;
+    unsafe {
+        let result = call(SOCKNAME, fd as u64, storage.asPointer() as u64, &length as u64, 0, 0, 0);
+        if (result < 0) { return result; }
+        return addressPort(storage.asPointer()) as i64;
+    }
+}
+pub unsafe func timeout(fd: i32, millis: u64) -> i64 {
+    let value = Timeval{seconds: (millis / 1000) as i64, micros: ((millis % 1000) * 1000) as i64};
+    unsafe {
+        let result = call(SETSOCKOPT, fd as u64, 1, 20, &value as u64, sizeOf<Timeval>() as u64, 0);
+        if (result < 0) { return result; }
+        return call(SETSOCKOPT, fd as u64, 1, 21, &value as u64, sizeOf<Timeval>() as u64, 0);
+    }
+}
+pub unsafe func shutdown(fd: i32) -> i64 { unsafe { return call(SHUTDOWN, fd as u64, 1, 0, 0, 0, 0); } }
+pub unsafe func sendTo(fd: i32, bytes: u8*, length: usize, host: u8*, service: u8*) -> i64 {
+    let addresses: AddressInfo* = null;
+    unsafe {
+        let result = resolve(host, service, 1, 0, &addresses);
+        if (result < 0) { return result; }
+        let cursor = addresses;
+        while (cursor != null) {
+            result = call(SENDTO, fd as u64, bytes as u64, length as u64, 16384, cursor.address as u64, cursor.length as u64);
+            if (result == -4) { continue; }
+            if (result >= 0) { break; }
+            cursor = cursor.next;
+        }
+        freeaddrinfo(addresses);
+        return result;
+    }
+}
+pub unsafe func receiveFrom(fd: i32, bytes: u8*, capacity: usize, host: u8*, hostCapacity: usize, port: u16*) -> i64 {
+    let storage = new Bytes();
+    storage.resize(128, 0);
+    let length: u32 = 128;
+    unsafe {
+        let result: i64 = -4;
+        while (result == -4) { result = call(RECVFROM, fd as u64, bytes as u64, capacity as u64, 32, storage.asPointer() as u64, &length as u64); }
+        if (result < 0) { return result; }
+        if ((result as usize) > capacity) { return -90; }
+        if (getnameinfo(storage.asPointer(), length, host, hostCapacity as u32, null, 0, 1) != 0) { return -5; }
+        *port = addressPort(storage.asPointer());
+        return result;
+    }
+}

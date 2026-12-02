@@ -1,0 +1,108 @@
+// 参数包含 argv[0] 和空参数；字节接口保留 Linux 原始数据，文本接口严格 UTF-8。
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/string" import String;
+from "std:alloc/option" import Option, some, none;
+from "std:alloc/result" import Result, ok, err;
+from "std:collections/vector" import Vector;
+from "std:core/cstr" import Text;
+from "std:sys/text" import cText;
+from "std:sys/args" import arguments;
+from "std:sys/environment" import get;
+from "std:sys/host" import novella_host_setenv, novella_host_cwd, novella_host_path;
+
+pub func argsBytes() -> Result<Vector<Bytes>, i32> {
+    return arguments();
+}
+
+pub func args() -> Result<Vector<String>, i32> {
+    let raw = argsBytes();
+    if (raw.isErr()) { return err<Vector<String>, i32>(raw.unwrapErr()); }
+    let bytes = raw.unwrap();
+    let result = new Vector<String>();
+    let index: usize = 0;
+    while (index < bytes.length()) {
+        let text = bytes.get(index).unwrap().toString();
+        if (text.isErr()) { return err<Vector<String>, i32>(84); }
+        result.push(text.unwrap());
+        index += 1;
+    }
+    return ok<Vector<String>, i32>(result);
+}
+
+pub func varBytes<T: Text>(name: T) -> Result<Option<Bytes>, i32> {
+    let encoded = cText(name);
+    if (encoded.isErr()) { return err<Option<Bytes>, i32>(encoded.unwrapErr()); }
+    let key = encoded.unwrap();
+    unsafe { return get(key.asPointer()); }
+}
+
+pub func var<T: Text>(name: T) -> Result<Option<String>, i32> {
+    let raw = varBytes(name);
+    if (raw.isErr()) { return err<Option<String>, i32>(raw.unwrapErr()); }
+    let optional = raw.unwrap();
+    if (optional.isNone()) { return ok<Option<String>, i32>(none<String>()); }
+    let decoded = optional.unwrap().toString();
+    if (decoded.isErr()) { return err<Option<String>, i32>(84); }
+    return ok<Option<String>, i32>(some<String>(decoded.unwrap()));
+}
+
+// 环境修改会影响全进程 libc 状态；调用方必须保证没有其它线程访问环境。
+pub unsafe func setVar<K: Text, V: Text>(name: K, value: V) -> Result<boolean, i32> {
+    let encodedKey = cText(name);
+    let encodedValue = cText(value);
+    if (encodedKey.isErr()) { return err<boolean, i32>(encodedKey.unwrapErr()); }
+    if (encodedValue.isErr()) { return err<boolean, i32>(encodedValue.unwrapErr()); }
+    let key = encodedKey.unwrap();
+    let text = encodedValue.unwrap();
+    unsafe {
+        let result = novella_host_setenv(key.asPointer(), text.asPointer());
+        if (result < 0) { return err<boolean, i32>((-result) as i32); }
+    }
+    return ok<boolean, i32>(true);
+}
+
+pub unsafe func removeVar<T: Text>(name: T) -> Result<boolean, i32> {
+    let encoded = cText(name);
+    if (encoded.isErr()) { return err<boolean, i32>(encoded.unwrapErr()); }
+    let key = encoded.unwrap();
+    unsafe {
+        let result = novella_host_setenv(key.asPointer(), null);
+        if (result < 0) { return err<boolean, i32>((-result) as i32); }
+    }
+    return ok<boolean, i32>(true);
+}
+
+pub func currentDirBytes() -> Result<Bytes, i32> {
+    let bytes = new Bytes();
+    let capacity: usize = 256;
+    while (true) {
+        bytes.resize(capacity, 0);
+        unsafe {
+            let result = novella_host_cwd(bytes.asPointer(), capacity);
+            if (result >= 0) { bytes.truncate(result as usize); return ok<Bytes, i32>(bytes); }
+            if (result != -34) { return err<Bytes, i32>((-result) as i32); }
+        }
+        if (capacity > 4611686018427387903) { return err<Bytes, i32>(75); }
+        capacity *= 2;
+    }
+    return err<Bytes, i32>(34);
+}
+
+pub func currentDir() -> Result<String, i32> {
+    let raw = currentDirBytes();
+    if (raw.isErr()) { return err<String, i32>(raw.unwrapErr()); }
+    let text = raw.unwrap().toString();
+    if (text.isErr()) { return err<String, i32>(84); }
+    return ok<String, i32>(text.unwrap());
+}
+
+pub func setCurrentDir<T: Text>(path: T) -> Result<boolean, i32> {
+    let encoded = cText(path);
+    if (encoded.isErr()) { return err<boolean, i32>(encoded.unwrapErr()); }
+    let name = encoded.unwrap();
+    unsafe {
+        let result = novella_host_path(name.asPointer(), null, 4);
+        if (result < 0) { return err<boolean, i32>((-result) as i32); }
+    }
+    return ok<boolean, i32>(true);
+}

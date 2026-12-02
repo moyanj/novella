@@ -17,17 +17,42 @@ pub enum TargetPlatform {
     #[default]
     #[serde(rename = "x86_64-unknown-linux-gnu")]
     LinuxX86_64,
+    #[serde(rename = "aarch64-unknown-linux-gnu")]
+    LinuxAarch64,
+    #[serde(rename = "x86_64-pc-windows-gnu")]
+    WindowsX86_64,
+    #[serde(rename = "aarch64-pc-windows-msvc")]
+    WindowsAarch64,
+    #[serde(rename = "x86_64-apple-darwin")]
+    MacosX86_64,
+    #[serde(rename = "aarch64-apple-darwin")]
+    MacosAarch64,
+
     #[serde(rename = "x86_64-unknown-none-elf")]
     BareMetalX86_64,
 }
 
 impl TargetPlatform {
     /// 全部内置目标，顺序即 `--print target-list` 的输出顺序。
-    pub const ALL: [Self; 2] = [Self::LinuxX86_64, Self::BareMetalX86_64];
+    pub const ALL: [Self; 7] = [
+        Self::LinuxX86_64,
+        Self::LinuxAarch64,
+        Self::WindowsX86_64,
+        Self::WindowsAarch64,
+        Self::MacosX86_64,
+        Self::MacosAarch64,
+        Self::BareMetalX86_64,
+    ];
 
     pub const fn triple(self) -> &'static str {
         match self {
             Self::LinuxX86_64 => "x86_64-unknown-linux-gnu",
+            Self::LinuxAarch64 => "aarch64-unknown-linux-gnu",
+            Self::WindowsX86_64 => "x86_64-pc-windows-gnu",
+            Self::WindowsAarch64 => "aarch64-pc-windows-msvc",
+            Self::MacosX86_64 => "x86_64-apple-darwin",
+            Self::MacosAarch64 => "aarch64-apple-darwin",
+
             Self::BareMetalX86_64 => "x86_64-unknown-none-elf",
         }
     }
@@ -35,7 +60,12 @@ impl TargetPlatform {
     /// 默认值由最终平台决定，不能先套用宿主默认值再覆盖 triple。
     pub const fn build_target(self) -> BuildTarget {
         match self {
-            Self::LinuxX86_64 => BuildTarget {
+            Self::LinuxX86_64
+            | Self::LinuxAarch64
+            | Self::WindowsX86_64
+            | Self::WindowsAarch64
+            | Self::MacosX86_64
+            | Self::MacosAarch64 => BuildTarget {
                 platform: self,
                 runtime: RuntimeMode::Managed,
                 code_model: CodeModel::Small,
@@ -57,9 +87,15 @@ impl FromStr for TargetPlatform {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "x86_64-unknown-linux-gnu" => Ok(Self::LinuxX86_64),
+            "aarch64-unknown-linux-gnu" => Ok(Self::LinuxAarch64),
+            "x86_64-pc-windows-gnu" => Ok(Self::WindowsX86_64),
+            "aarch64-pc-windows-msvc" => Ok(Self::WindowsAarch64),
+            "x86_64-apple-darwin" => Ok(Self::MacosX86_64),
+            "aarch64-apple-darwin" => Ok(Self::MacosAarch64),
+
             "x86_64-unknown-none-elf" => Ok(Self::BareMetalX86_64),
             _ => Err(format!(
-                "不支持目标 `{value}`；可选 x86_64-unknown-linux-gnu 或 x86_64-unknown-none-elf"
+                "不支持目标 `{value}`；使用 --print target-list 查看可选目标"
             )),
         }
     }
@@ -220,26 +256,33 @@ impl BuildTarget {
     }
     /// 当前目标的执行环境是否允许浮点；与是否链接托管运行时无关。
     pub const fn has_float(self) -> bool {
-        match self.platform {
-            TargetPlatform::LinuxX86_64 => true,
-            TargetPlatform::BareMetalX86_64 => false,
-        }
+        !self.is_bare_metal()
     }
     pub const fn bare_metal() -> Self {
         TargetPlatform::BareMetalX86_64.build_target()
     }
     pub const fn os(self) -> &'static str {
-        if self.is_bare_metal() {
-            "none"
-        } else {
-            "linux"
+        match self.platform {
+            TargetPlatform::BareMetalX86_64 => "none",
+            TargetPlatform::WindowsX86_64 | TargetPlatform::WindowsAarch64 => "windows",
+            TargetPlatform::MacosX86_64 | TargetPlatform::MacosAarch64 => "macos",
+            _ => "linux",
         }
     }
     pub const fn arch(self) -> &'static str {
-        "x86_64"
+        match self.platform {
+            TargetPlatform::LinuxAarch64
+            | TargetPlatform::WindowsAarch64
+            | TargetPlatform::MacosAarch64 => "aarch64",
+            _ => "x86_64",
+        }
     }
     pub const fn family(self) -> &'static str {
-        if self.is_bare_metal() { "none" } else { "unix" }
+        match self.platform {
+            TargetPlatform::BareMetalX86_64 => "none",
+            TargetPlatform::WindowsX86_64 | TargetPlatform::WindowsAarch64 => "windows",
+            _ => "unix",
+        }
     }
 
     pub fn validate(self) -> Result<(), String> {

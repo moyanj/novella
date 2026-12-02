@@ -1,0 +1,29 @@
+// 已移植的系统基础接口；Linux/Windows/macOS 均可生成 x86_64/AArch64 对象。
+import "std:env";
+import "std:time";
+import "std:random";
+
+func main() -> int {
+    let arguments = env.args();
+    if (arguments.isErr()) { println("命令行参数不是有效的 Unicode 文本"); return 1; }
+    let values = arguments.unwrap();
+    let index: usize = 0;
+    while (index < values.length()) {
+        println(f"argv[{index}] = {values.get(index).unwrap()}");
+        index += 1;
+    }
+    let directory = env.currentDir();
+    if (directory.isErr()) { return 2; }
+    println(f"cwd = {directory.unwrap()}");
+    let start = time.monotonicNanos();
+    let now = time.unixNanos();
+    if (start.isErr() or now.isErr()) { return 3; }
+    if (time.sleepMillis(1).isErr()) { return 4; }
+    let end = time.monotonicNanos();
+    if (end.isErr()) { return 5; }
+    println(f"unixNanos = {now.unwrap()}, elapsedNanos = {end.unwrap() - start.unwrap()}");
+    let entropy = random.bytes(32);
+    if (entropy.isErr()) { return 6; }
+    println(f"随机字节数 = {entropy.unwrap().length()}");
+    return 0;
+}

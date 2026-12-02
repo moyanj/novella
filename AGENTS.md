@@ -3,7 +3,7 @@
 **Generated:** 2026-11-27
 
 ## OVERVIEW
-Novella 是一门系统编程语言：TypeScript 风格语法、Rust 风格内存模型、直接发射原生机器码。本仓库是 Rust workspace（edition 2024，13 个 crate），前端手写 lexer/parser，sema 定型后经 HIR 交给 LLVM 23.1（inkwell 动态加载）发射；原生目标仅 x86_64-unknown-linux-gnu 与 x86_64-unknown-none-elf。
+Novella 是一门系统编程语言：TypeScript 风格语法、Rust 风格内存模型、直接发射原生机器码。本仓库是 Rust workspace（edition 2024，13 个 crate），前端手写 lexer/parser，sema 定型后经 HIR 交给 LLVM 23.1（inkwell 动态加载）发射；支持 Linux/Windows/macOS × x86_64/AArch64 六个宿主目标的对象生成，另有 x86_64 裸机目标。完整系统 std 当前覆盖 Linux，其他平台边界见 std/README.md。
 
 ## STRUCTURE
 ```
@@ -63,7 +63,7 @@ Novella 是一门系统编程语言：TypeScript 风格语法、Rust 风格内�
 
 ## UNIQUE STYLES
 - 语义分层：`class` 自动 ARC、`struct` 值拷贝；穿指针访问必须写 `unsafe { }`。
-- 标准库分层：`@no_alloc` 仅 core，`@no_std` 允许 alloc（需 managed runtime），std 需宿主 libc。
+- 标准库分层：`@no_alloc` 仅 core，`@no_std` 允许 alloc（需 managed runtime），std 需宿主 OS；Linux 尽量直接 syscall，仅必要 ABI 依赖 libc。
 - 构建缓存以编译器/LLVM 二进制、目标描述、`--cfg` 与全部输入内容做身份，目标是 `target/.novella-cache/v2`。
 - 词法高亮双轨：冷启动用生成的 TextMate 文件，常驻由 LSP 语义 token 接管。
 

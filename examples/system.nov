@@ -1,0 +1,23 @@
+// 原生系统接口示例：参数、当前目录、进程身份和时间；错误由 Result 显式处理。
+import "std:env";
+import "std:time";
+import "std:process";
+
+func main() -> int {
+    let arguments = env.args();
+    if (arguments.isErr()) { println("参数包含非 UTF-8 数据，请改用 env.argsBytes()"); return 1; }
+    let values = arguments.unwrap();
+    let index: usize = 0;
+    while (index < values.length()) {
+        println(f"argv[{index}] = {values.get(index).unwrap()}");
+        index += 1;
+    }
+    let directory = env.currentDir();
+    if (directory.isErr()) { return 2; }
+    println(f"cwd = {directory.unwrap()}");
+    println(f"pid = {process.id()}");
+    let now = time.unixNanos();
+    if (now.isErr()) { return 3; }
+    println(f"unixNanos = {now.unwrap()}");
+    return 0;
+}

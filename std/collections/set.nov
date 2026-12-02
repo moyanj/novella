@@ -1,0 +1,17 @@
+from "std:collections/map" import Map;
+from "std:collections/vector" import Vector;
+
+pub class Set<T> {
+    pri entries: Map<T, boolean>;
+
+    pub func __init(self, hash: func (T) -> u64, equal: func (T, T) -> boolean) {
+        this.entries = new Map<T, boolean>(hash, equal);
+    }
+    pub func length(self) -> usize { return this.entries.length(); }
+    pub func isEmpty(self) -> boolean { return this.entries.isEmpty(); }
+    pub func contains(self, value: T) -> boolean { return this.entries.containsKey(value); }
+    pub func insert(self, value: T) -> boolean { return this.entries.insert(value, true).isNone(); }
+    pub func remove(self, value: T) -> boolean { return this.entries.remove(value).isSome(); }
+    pub func values(self) -> Vector<T> { return this.entries.keys(); }
+    pub func clear(self) { this.entries.clear(); }
+}

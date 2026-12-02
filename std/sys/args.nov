@@ -1,0 +1,31 @@
+// POSIX 保留宿主原始 argv 字节；Windows 从 UTF-16 命令行严格转为 UTF-8。
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/result" import Result, ok, err;
+from "std:collections/vector" import Vector;
+@cfg(target_os = "windows")
+import "std:sys/windows/args";
+@cfg(not(target_os = "windows"))
+pub extern func novella_host_args_count() -> i64;
+@cfg(not(target_os = "windows"))
+pub extern func novella_host_arg(index: i32) -> u8*;
+
+@cfg(target_os = "windows")
+pub func arguments() -> Result<Vector<Bytes>, i32> { return args.argsBytes(); }
+
+@cfg(not(target_os = "windows"))
+pub func arguments() -> Result<Vector<Bytes>, i32> {
+    let arguments = new Vector<Bytes>();
+    unsafe {
+        let count = novella_host_args_count();
+        if (count < 0) { return err<Vector<Bytes>, i32>((-count) as i32); }
+        let index: i32 = 0;
+        while ((index as i64) < count) {
+            let pointer = novella_host_arg(index);
+            let length: usize = 0;
+            while (pointer[length] != 0) { length += 1; }
+            arguments.push(Bytes.fromPointer(pointer, length));
+            index += 1;
+        }
+    }
+    return ok<Vector<Bytes>, i32>(arguments);
+}

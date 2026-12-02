@@ -1,0 +1,81 @@
+// 唯一拥有文件描述符的共享对象。close 会使所有别名失效，析构不会重复关闭。
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/result" import Result, ok, err;
+from "std:core/cstr" import Text;
+from "std:sys/host" import novella_host_close, novella_host_dup, novella_host_read, novella_host_write;
+
+pub class Handle {
+    pri number: i32;
+    pri socket: i32;
+    pri func __init(self, number: i32, socket: i32) { this.number = number; this.socket = socket; }
+    pub func __destroy(self) {
+        if (this.number >= 0) { unsafe { novella_host_close(this.number); } }
+    }
+    // 转移一个独占 fd；调用方保证此前无人拥有它，之后不再外部关闭或替换它。
+    pub static unsafe func fromRaw(number: i32, socket: i32) -> Handle {
+        return new Handle(number, socket);
+    }
+    pub func rawFd(self) -> i32 { return this.number; }
+    pub func isClosed(self) -> boolean { return this.number < 0; }
+    pub func close(self) -> Result<boolean, i32> {
+        if (this.number < 0) { return ok<boolean, i32>(true); }
+        let number = this.number;
+        this.number = -1;
+        unsafe {
+            let result = novella_host_close(number);
+            if (result < 0) { return err<boolean, i32>((-result) as i32); }
+        }
+        return ok<boolean, i32>(true);
+    }
+    pub func read(self, maximum: usize) -> Result<Bytes, i32> {
+        if (maximum > 9223372036854775807) { return err<Bytes, i32>(22); }
+        let bytes = new Bytes();
+        bytes.resize(maximum, 0);
+        unsafe {
+            let count = novella_host_read(this.number, bytes.asPointer(), maximum);
+            if (count < 0) { return err<Bytes, i32>((-count) as i32); }
+            bytes.truncate(count as usize);
+        }
+        return ok<Bytes, i32>(bytes);
+    }
+    pub func readToEnd(self) -> Result<Bytes, i32> {
+        let result = new Bytes();
+        while (true) {
+            let part = this.read(8192);
+            if (part.isErr()) { return err<Bytes, i32>(part.unwrapErr()); }
+            let bytes = part.unwrap();
+            if (bytes.isEmpty()) { return ok<Bytes, i32>(result); }
+            result.extend(bytes);
+        }
+        return ok<Bytes, i32>(result);
+    }
+    pub func writeAll(self, bytes: Bytes) -> Result<usize, i32> {
+        let length = bytes.length();
+        let written: usize = 0;
+        unsafe {
+            let pointer = bytes.asPointer();
+            while (written < length) {
+                let count = novella_host_write(this.number, pointer + written, length - written, this.socket);
+                if (count < 0) { return err<usize, i32>((-count) as i32); }
+                if (count == 0) { return err<usize, i32>(5); }
+                written += count as usize;
+            }
+        }
+        return ok<usize, i32>(written);
+    }
+    pub func writeText<T: Text>(self, value: T) -> Result<usize, i32> {
+        return this.writeAll(Bytes.fromText(value));
+    }
+}
+
+pub func duplicate(number: i32) -> Result<Handle, i32> {
+    unsafe {
+        let result = novella_host_dup(number);
+        if (result < 0) { return err<Handle, i32>((-result) as i32); }
+        return ok<Handle, i32>(Handle.fromRaw(result as i32, 0));
+    }
+}
+
+pub func stdin() -> Result<Handle, i32> { return duplicate(0); }
+pub func stdout() -> Result<Handle, i32> { return duplicate(1); }
+pub func stderr() -> Result<Handle, i32> { return duplicate(2); }

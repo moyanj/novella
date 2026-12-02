@@ -5,9 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-inkwell = { version = "0.11.0", default-features = false, features = ["llvm23-1-prefer-dynamic", "target-x86"] }
+inkwell = { version = "0.11.0", default-features = false, features = ["llvm23-1-prefer-dynamic", "target-aarch64", "target-x86"] }
 novella-core = { version = "0.1.0", path = "../novella-core" }
 novella-hir = { version = "0.1.0", path = "../novella-hir" }
+object = { version = "0.41.0", default-features = false, features = ["read", "elf", "coff", "macho", "std"] }
 
 [target."cfg(unix)".dependencies]
 libc = "0.2.191"

@@ -35,6 +35,8 @@ pub enum HirOperand {
     GlobalAddress { module: usize, name: String },
     /// 按字段布局顺序保存的静态聚合常量。
     AggregateConst(Vec<HirOperand>),
+    /// 只读、带终止零的静态 UTF-8 数据；作为 CStr 常量使用。
+    StaticString(Vec<u8>),
     /// 整数常量（字面量已在构造期定型并求值，含进制前缀与下划线剥离）
     IntConst(i128),
     /// 未定型整数常量：值实施上下文定型（如 `let x: i64 = 1;` 的 `1`）。
@@ -130,9 +132,9 @@ pub enum HirStmt {
 /// 顺序指令：每条都对应一次确定的运行期动作。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum HirInstr {
-    /// 构造拥有 UTF-16 缓冲区的标准库 String 实例。
+    /// 构造静态 UTF-8 CStr 或拥有缓冲区的 String；载荷不含自动附加的终止零。
     StringLiteral {
-        value: Vec<u16>,
+        value: Vec<u8>,
         ty: HirType,
         dst: LocalId,
     },

@@ -1,5 +1,9 @@
 # String、ARC 与 HIR/sema 实现交接
 
+> 2026-11-29：下文 UTF-16 与隐式 String 字面量是历史快照。当前字面量为安全静态 UTF-8 CStr，
+> String 拥有 UTF-8 字节缓冲区；标准库已迁入 core / alloc / collections / io / sys 子目录。
+> 当前接口与迁移说明见 [标准库说明](../std/README.md)。
+
 原始交接记录：2026-11-21；浮点格式化与外部边界于 2026-11-28 更新。
 除明确更新的标准库条目外，下文保留原始交接时的实现范围；当前语言能力以源码和原生回归为准。
 
@@ -38,9 +42,9 @@ weak 字段不可取裸地址，避免把控制块 handle 当成载荷指针。�
 - 普通/raw 字符串物化为 UTF-16 String；`+`、`+=`、内容比较和索引调用标准库方法。
 - `length()` 与索引按 UTF-16 码元，索引结果为只读 `u16`；`charCount()` 统计代理对形成的码点；`slice()` 按码元切片，允许孤立代理码元。
 - f-string 使用 sema 保存的已检查插值 AST，HIR 不重新解析插值。支持整数、boolean、f32/f64、String 和 class `__str`；不增加格式说明符。
-- 浮点格式化已改为纯 Novella 的 IEEE 位拆分与栈上十进制大整数，f32 使用 9 位、f64 使用 17 位有效数字，按 `%g` 的最近偶数规则输出；不再依赖 libc 格式化函数。无浮点目标通过 `@cfg(target_has_float)` 裁掉相关公开方法与私有实现。全部标准库外部声明集中在 `std:ffi`，宿主 `write` 使用目标条件编译。
+- 浮点格式化已改为纯 Novella 的 IEEE 位拆分与栈上十进制大整数，f32 使用 9 位、f64 使用 17 位有效数字，按 `%g` 的最近偶数规则输出；不再依赖 libc 格式化函数。无浮点目标通过 `@cfg(target_has_float)` 裁掉相关公开方法与私有实现。全部标准库外部声明集中在 `std:sys/ffi`，宿主 `write` 使用目标条件编译。
 - `String.unitAt` 与 `String.writeUtf8` 现在声明为 `unsafe func`，分别要求调用方保证下标有效、输出区间足够且不与原串存储重叠。安全码元入口仍为 `codeUnitAt` 与字符串下标；完整契约见 `std/README.md`。
-- `b"..."` 为独立 `u8[]`，支持 no_std；未导入 `std:string` 时，no_std 的普通字符串字面量是只读 UTF-16 静态指针，不分配、不触发 ARC；导入后与常规模式一致。数组载荷包含长度与连续元素，尺寸/对齐由 LLVM TargetData 计算，索引越界 trap；裸指针索引仍遵循 unsafe 契约。
+- `b"..."` 为独立 `u8[]`，支持 no_std；未导入 `std:alloc/string` 时，no_std 的普通字符串字面量是只读 UTF-16 静态指针，不分配、不触发 ARC；导入后与常规模式一致。数组载荷包含长度与连续元素，尺寸/对齐由 LLVM TargetData 计算，索引越界 trap；裸指针索引仍遵循 unsafe 契约。
 - class new 展开字段默认初值及构造默认实参，求值使用定义模块环境。
 
 ## 实现入口
@@ -49,7 +53,7 @@ weak 字段不可取裸地址，避免把控制块 handle 当成载荷指针。�
 - HIR：`crates/novella-hir/src/body.rs`、`build/stmt.rs`、`build/strings.rs`、`build/call.rs`、`build/lvalue.rs`。
 - LLVM：`crates/novella-codegen/src/body/` 按指令、控制流、所有权和数组分工；`src/ownership.rs` 实现递归聚合引用操作与 class 析构包装。
 - runtime：`crates/novella-runtime/src/object.c`、`include/novella_rt.h`、`tests/weak.c`。
-- 标准库：`std/string.nov`、`std/README.md`。
+- 标准库：`std/alloc/string.nov`、`std/README.md`。
 - 固定原生回归：`crates/novella-cli/tests/native_arc_string.rs`。
 
 ## 已运行验证

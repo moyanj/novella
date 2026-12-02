@@ -1,0 +1,13 @@
+[project]
+name = "novella-docs"
+version = "0.1.0"
+description = "Novella 中文文档站"
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "jieba>=0.42.1,<1",
+    "mkdocs>=1.6,<2",
+    "mkdocs-material>=9.7,<10",
+]

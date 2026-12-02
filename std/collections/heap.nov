@@ -1,0 +1,47 @@
+// 二叉最小堆，比较器返回负数 / 零 / 正数表示有序关系。
+from "std:collections/vector" import Vector;
+from "std:alloc/option" import Option, none;
+
+pub class Heap<T> {
+    pri items: Vector<T>;
+    pri compare: func (T, T) -> i32;
+    pub func __init(self, compare: func (T, T) -> i32) {
+        this.items = new Vector<T>(); this.compare = compare;
+    }
+    pub func length(self) -> usize { return this.items.length(); }
+    pub func isEmpty(self) -> boolean { return this.items.isEmpty(); }
+    pub func peek(self) -> Option<T> { return this.items.get(0); }
+    pub func clear(self) { this.items.clear(); }
+    pub func push(self, value: T) {
+        let index = this.items.length();
+        this.items.push(value);
+        while (index > 0) {
+            let parent = (index - 1) / 2;
+            let previous = this.items.get(parent).unwrap();
+            if (this.compare(previous, value) <= 0) { break; }
+            this.items.set(index, previous);
+            index = parent;
+        }
+        this.items.set(index, value);
+    }
+    pub func pop(self) -> Option<T> {
+        if (this.items.isEmpty()) { return none<T>(); }
+        let result = this.items.get(0);
+        let last = this.items.pop().unwrap();
+        let length = this.items.length();
+        if (length == 0) { return result; }
+        let index: usize = 0;
+        while (index < length / 2) {
+            let child = index * 2 + 1;
+            if (child + 1 < length and this.compare(this.items.get(child + 1).unwrap(), this.items.get(child).unwrap()) < 0) {
+                child += 1;
+            }
+            let next = this.items.get(child).unwrap();
+            if (this.compare(last, next) <= 0) { break; }
+            this.items.set(index, next);
+            index = child;
+        }
+        this.items.set(index, last);
+        return result;
+    }
+}

@@ -1,0 +1,19 @@
+// FNV-1a 用于非对抗性哈希表；不是加密哈希，不抵御恶意碰撞输入。
+from "std:core/cstr" import Text;
+
+pub func text<T: Text>(value: T) -> u64 {
+    let result: u64 = 14695981039346656037;
+    let index: usize = 0;
+    while (index < value.length()) {
+        unsafe { result = (result ^ (value.unitAt(index) as u64)) * 1099511628211; }
+        index += 1;
+    }
+    return result;
+}
+
+pub func integer(value: i64) -> u64 {
+    let result = value as u64;
+    result = (result ^ (result >> 30)) * 0xBF58476D1CE4E5B9;
+    result = (result ^ (result >> 27)) * 0x94D049BB133111EB;
+    return result ^ (result >> 31);
+}

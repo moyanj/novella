@@ -1,7 +1,7 @@
 # Novella runtime
 
-runtime 只承载语言对象模型必须的底层机制。字符串的 UTF-16 数据处理、比较、拼接、
-切片仍由 `std/string.nov` 实现，不在 runtime 重写一份。
+runtime 承载语言对象模型与标准库的宿主 ABI。字符串的 UTF-8 数据处理、比较、拼接、
+切片仍由 `std/alloc/string.nov` 实现，不在 runtime 重写一份。
 
 对象管理代码使用 C11，Rust 包负责随编译器携带静态库。构建需要支持固定目标参数的
 Clang 和 `ar`，可用 `NOVELLA_RUNTIME_CC`、`NOVELLA_RUNTIME_AR` 指定工具路径。
@@ -9,12 +9,15 @@ Clang 和 `ar`，可用 `NOVELLA_RUNTIME_CC`、`NOVELLA_RUNTIME_AR` 指定工具
 
 | 归档 | 目标与内容 |
 | --- | --- |
-| `libnovella_rt.a` | Linux x86-64 ARC + 独立 hosted provider 对象，兼容原有名称 |
+| `libnovella_rt.a` | Linux x86-64 ARC、hosted provider、host 系统适配对象，兼容原有名称 |
 | `libnovella_rt-bare-small.a` | `x86_64-unknown-none-elf`，small 代码模型，只有 ARC |
 | `libnovella_rt-bare-kernel.a` | 同一裸机目标，kernel 代码模型，只有 ARC |
 | `libnovella_support-linux.a` | Linux 的独立内存函数，可选链接 |
 | `libnovella_support-bare-small.a` | 裸机 small 的独立内存函数 |
 | `libnovella_support-bare-kernel.a` | 裸机 kernel 的独立内存函数 |
+
+其他宿主目标在链接时使用目标工具链编译嵌入的 runtime 源码，再用 `NOVELLA_RUNTIME_AR`
+指定的归档器（默认 ar）打包。不会把 Linux x86_64 归档混入 COFF、Mach-O 或 AArch64 产物。
 
 `STATIC_ARCHIVE` 和 `TARGET_TRIPLE` 保留 Linux 兼容行为。编译器按目标调用
 `managed_archive(bare_metal: bool, kernel: bool) -> &'static [u8]` 和
@@ -65,6 +68,23 @@ panic hook 必须不返回；核心经 volatile 函数指针调用后仍执行 t
 ARC，支持重叠移动、零长度以及 unsigned byte 比较语义。volatile 字节循环和
 `-fno-builtin` 防止优化器将实现转换成递归调用。裸机链接器应按需加入 support；
 Linux 默认使用 libc，避免自动链接 support 覆盖 libc 的内存函数。
+
+## 宿主系统适配
+
+`src/host.c` 仅保存 POSIX argc/argv，并在 Linux 暴露 opaque spawn actions 大小及 environ 地址。
+`src/syscall.c` 独立承载 x86_64 syscall / AArch64 svc 的寄存器约定，不调用 libc syscall 包装。
+文件、目录、socket、时钟、随机数、重试和管道控制流程位于 `std/sys/linux/*.nov`。
+DNS、POSIX 环境和 posix_spawn 仍通过 libc ABI 调用；分配 provider 仍包装 malloc/free/abort。
+Windows 的 UTF-16 转码与命令行解析、各平台缓冲管理均由 Novella 实现，不放进 C runtime。
+
+使用参数模块时，编译器生成 `main(int argc, char **argv)`，先调用
+`novella_host_args_init` 再调用无参语言 main；不使用该模块的入口不增加初始化调用。
+无入口的 POSIX 嵌入程序由宿主初始化，未初始化时 args_count 返回 -ENODATA。
+Windows 参数从 GetCommandLineW 获取，不使用 CRT 的 ANSI argv。裸机不依赖这些符号。
+
+Linux 的 Novella 适配层使用 posix_spawnp 启动进程；`std/process/lib.nov` 同时排空两条管道，
+失败时终止并回收子进程。捕获缓冲由 Novella Bytes 管理，DNS 内存由 libc 配对释放。
+文件和 socket 使用 CLOEXEC；TCP 发送指定 MSG_NOSIGNAL。
 
 ## 分配器配置
 
@@ -137,10 +157,10 @@ weak 字段保存 `novella_rt_weak *`，它是单指针大小的不透明控制�
 
 所有权描述谁负责保持资源存活并最终释放。Novella 的 class 采用设计文档 §7 的共享所有权：
 赋值与传参共享同一个对象，每一份强引用需要对应的 retain/release，最后一份引用失效时析构。
-String 对象拥有自己的 UTF-16 缓冲区，因此析构先释放缓冲区，runtime 再释放对象本体。
+String 对象拥有自己的 UTF-8 缓冲区，因此析构先释放缓冲区，runtime 再释放对象本体。
 
-本包已实现这些底层操作；编译器尚未对 class 构造、赋值、返回及离开作用域自动生成完整 ARC。
-当前可通过显式 `extern` 在 `unsafe` 中使用，不能据此认为 String 或任意 class 已能原生执行。
+编译器已为 class 构造、赋值、返回及离开作用域生成 ARC；String 与泛型容器已有原生回归。
+显式 `extern` 仍可在 `unsafe` 中使用，用于底层对象模型的独立测试。
 `examples/runtime-object.nov` 演示原生调用、函数指针析构回调以及两份引用的释放：输出 `AD`，
 其中 `A` 位于最后一次释放前，`D` 由析构输出，进程退出码为 `42`。
 

@@ -23,13 +23,13 @@ pub(crate) fn check_literal(sema: &mut Sema, ctx: &mut BodyCtx, value: &Literal,
             }
             if raw.starts_with('f') {
                 check_fstring(sema, ctx, raw, span);
-                // 只有导入了 std:string 才有可用的 String；@no_std 不再一律禁用 f-string。
+                // 只有导入了 std:alloc/string 才有可用的 String；@no_std 不再一律禁用 f-string。
                 if sema.string_type().is_none() {
                     let message = if sema.no_alloc {
-                        // @no_alloc 连 alloc 层都不允许导入，不能再建议导入 std:string。
+                        // @no_alloc 连 alloc 层都不允许导入，不能再建议导入 std:alloc/string。
                         "no_alloc 环境不支持 f-string；请改用普通静态字符串字面量"
                     } else if sema.no_std {
-                        "no_std 环境不支持 f-string；请导入 std:string 或改用普通静态字符串字面量"
+                        "no_std 环境不支持 f-string；请导入 std:alloc/string 或改用普通静态字符串字面量"
                     } else {
                         "f-string 需要标准库 std:String"
                     };
@@ -44,8 +44,10 @@ pub(crate) fn check_literal(sema: &mut Sema, ctx: &mut BodyCtx, value: &Literal,
                 Ok(_) => {}
                 Err(error) => sema.type_error(ctx.module, span, error.to_string()),
             }
-            check_fstring(sema, ctx, raw, span);
-            require_string_type(sema, ctx, span)
+            sema.cstr_type().unwrap_or_else(|| {
+                sema.type_error(ctx.module, span, "字符串字面量需要标准库 std:core/cstr");
+                Ty::Error
+            })
         }
         Literal::Number(raw) => classify_number_literal(raw).unwrap_or_else(|| {
             sema.type_error(ctx.module, span, format!("非法数字字面量 `{raw}`"));
@@ -59,14 +61,10 @@ fn require_string_type(sema: &mut Sema, ctx: &BodyCtx, span: Span) -> Ty {
     if let Some(string) = string {
         return string;
     }
-    if sema.no_std {
-        // no_std 且未导入 std:string：普通字面量只读地指向编译期 UTF-16 数据。
-        return Ty::Pointer(Box::new(Ty::Int(crate::ty::IntKind::U16)));
-    }
     sema.type_error(
         ctx.module,
         span,
-        "字符串字面量需要标准库 std:String；@no_std 环境请使用字节字面量 b\"...\"",
+        "f-string 需要标准库 std:alloc/string；@no_std 环境请显式导入 String",
     );
     Ty::Error
 }
@@ -241,6 +239,9 @@ pub(crate) fn check_fstring_interpolation(
         Ty::Float(crate::ty::FloatKind::F32 | crate::ty::FloatKind::F64) | Ty::FloatLiteral(_)
     );
     if !sema.is_string_type(&ty)
+        && !sema
+            .cstr_type()
+            .is_some_and(|cstr| crate::ty::ty_eq(&cstr, &ty))
         && !ty.is_integer()
         && !supported_float
         && !matches!(ty, Ty::Boolean | Ty::Error)

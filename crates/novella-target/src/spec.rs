@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 pub enum ArchiveKey {
     /// 托管平台（Linux），使用宿主 libc 与 CRT。
     Linux,
+    /// 其他宿主目标由选定的目标 C 工具链构建运行时。
+    Hosted,
     /// 裸机 small 代码模型。
     BareSmall,
     /// 裸机 kernel 代码模型。
@@ -116,24 +118,38 @@ impl TargetSpec {
                 self.triple
             ));
         }
+        if self.emit.is_some() {
+            let target = self.platform()?.build_target();
+            if self.arch != target.arch()
+                || self.os != target.os()
+                || self.pointer_width != 64
+                || self.endian != Endian::Little
+            {
+                return Err(format!(
+                    "目标 {} 的架构、系统、位宽或端序与发射后端不一致",
+                    self.triple
+                ));
+            }
+        }
         match self.emit {
             None if self.linker.is_some() || !self.linker_args.is_empty() => Err(format!(
                 "目标 {} 不可发射，不应声明 linker 或 linker-args",
                 self.triple
             )),
             None => Ok(()),
-            Some(EmitBackend::X86_64Linux) => {
+            Some(
+                EmitBackend::X86_64Linux
+                | EmitBackend::Aarch64Linux
+                | EmitBackend::X86_64Windows
+                | EmitBackend::Aarch64Windows
+                | EmitBackend::X86_64Macos
+                | EmitBackend::Aarch64Macos,
+            ) => {
                 if self.requires_no_std {
-                    return Err(format!(
-                        "目标 {} 使用 x86_64-linux 后端，不能要求 @no_std",
-                        self.triple
-                    ));
+                    return Err(format!("宿主目标 {} 不能要求 @no_std", self.triple));
                 }
                 if !self.has_float {
-                    return Err(format!(
-                        "目标 {} 使用 x86_64-linux 后端，必须支持浮点",
-                        self.triple
-                    ));
+                    return Err(format!("宿主目标 {} 必须支持浮点", self.triple));
                 }
                 Ok(())
             }
@@ -153,6 +169,11 @@ impl TargetSpec {
     pub fn platform(&self) -> Result<TargetPlatform, String> {
         match self.emit {
             Some(EmitBackend::X86_64Linux) => Ok(TargetPlatform::LinuxX86_64),
+            Some(EmitBackend::Aarch64Linux) => Ok(TargetPlatform::LinuxAarch64),
+            Some(EmitBackend::X86_64Windows) => Ok(TargetPlatform::WindowsX86_64),
+            Some(EmitBackend::Aarch64Windows) => Ok(TargetPlatform::WindowsAarch64),
+            Some(EmitBackend::X86_64Macos) => Ok(TargetPlatform::MacosX86_64),
+            Some(EmitBackend::Aarch64Macos) => Ok(TargetPlatform::MacosAarch64),
             Some(EmitBackend::X86_64Bare) => Ok(TargetPlatform::BareMetalX86_64),
             None => Err(format!("目标 {} 当前不可发射", self.triple)),
         }
@@ -176,6 +197,12 @@ impl TargetSpec {
     pub fn archive_key(&self, target: BuildTarget) -> Result<ArchiveKey, String> {
         match self.platform()? {
             TargetPlatform::LinuxX86_64 => Ok(ArchiveKey::Linux),
+            TargetPlatform::LinuxAarch64 => Ok(ArchiveKey::Hosted),
+            TargetPlatform::WindowsX86_64 => Ok(ArchiveKey::Hosted),
+            TargetPlatform::WindowsAarch64 => Ok(ArchiveKey::Hosted),
+            TargetPlatform::MacosX86_64 => Ok(ArchiveKey::Hosted),
+            TargetPlatform::MacosAarch64 => Ok(ArchiveKey::Hosted),
+
             TargetPlatform::BareMetalX86_64 => Ok(match target.code_model {
                 CodeModel::Small => ArchiveKey::BareSmall,
                 CodeModel::Kernel => ArchiveKey::BareKernel,

@@ -1,0 +1,172 @@
+// 阻塞 TCP/UDP，支持 IPv4、IPv6 与 DNS。端口使用主机字节序。
+from "std:alloc/bytes" import Bytes;
+from "std:alloc/string" import String;
+from "std:alloc/result" import Result, ok, err;
+from "std:collections/vector" import Vector;
+from "std:core/cstr" import Text;
+from "std:io/handle" import Handle;
+from "std:sys/text" import cText;
+from "std:sys/host" import novella_host_socket, novella_host_accept, novella_host_port, novella_host_timeout, novella_host_shutdown, novella_host_sendto, novella_host_recvfrom, novella_host_write;
+from "std:sys/host" import novella_host_lookup, novella_host_lookup_next, novella_host_lookup_free;
+
+// 返回数字形式的 IPv4/IPv6 地址；不依赖公网，localhost 也走同一解析接口。
+pub func lookupHost<H: Text>(host: H) -> Result<Vector<String>, i32> {
+    let encoded = cText(host);
+    if (encoded.isErr()) { return err<Vector<String>, i32>(encoded.unwrapErr()); }
+    let name = encoded.unwrap();
+    let service = cText("0").unwrap();
+    let addresses: void* = null;
+    let results = new Vector<String>();
+    let buffer = new Bytes();
+    buffer.resize(128, 0);
+    unsafe {
+        let status = novella_host_lookup(name.asPointer(), service.asPointer(), &addresses);
+        if (status < 0) { return err<Vector<String>, i32>((-status) as i32); }
+        let cursor = addresses;
+        while (true) {
+            let count = novella_host_lookup_next(&cursor, buffer.asPointer(), buffer.length());
+            if (count <= 0) {
+                novella_host_lookup_free(addresses);
+                if (count < 0) { return err<Vector<String>, i32>((-count) as i32); }
+                return ok<Vector<String>, i32>(results);
+            }
+            let (valid, text) = String.fromCString(buffer.asPointer());
+            if (!valid) { novella_host_lookup_free(addresses); return err<Vector<String>, i32>(84); }
+            results.push(text);
+        }
+    }
+    return ok<Vector<String>, i32>(results);
+}
+
+pri func socket<H: Text>(host: H, port: u16, udp: i32, passive: i32) -> Result<Handle, i32> {
+    let encoded = cText(host);
+    if (encoded.isErr()) { return err<Handle, i32>(encoded.unwrapErr()); }
+    let name = encoded.unwrap();
+    let service = cText(String.fromUnsigned(port as u64)).unwrap();
+    unsafe {
+        let fd = novella_host_socket(name.asPointer(), service.asPointer(), udp, passive);
+        if (fd < 0) { return err<Handle, i32>((-fd) as i32); }
+        return ok<Handle, i32>(Handle.fromRaw(fd as i32, 1));
+    }
+}
+
+pri func localPort(handle: Handle) -> Result<u16, i32> {
+    unsafe {
+        let port = novella_host_port(handle.rawFd());
+        if (port < 0) { return err<u16, i32>((-port) as i32); }
+        return ok<u16, i32>(port as u16);
+    }
+}
+
+pri func timeout(handle: Handle, millis: u64) -> Result<boolean, i32> {
+    unsafe {
+        let result = novella_host_timeout(handle.rawFd(), millis);
+        if (result < 0) { return err<boolean, i32>((-result) as i32); }
+    }
+    return ok<boolean, i32>(true);
+}
+
+pub class TcpStream {
+    pri handle: Handle;
+    pri func __init(self, handle: Handle) { this.handle = handle; }
+    pub static func connect<H: Text>(host: H, port: u16) -> Result<TcpStream, i32> {
+        let opened = socket(host, port, 0, 0);
+        if (opened.isErr()) { return err<TcpStream, i32>(opened.unwrapErr()); }
+        return ok<TcpStream, i32>(new TcpStream(opened.unwrap()));
+    }
+    pub func read(self, maximum: usize) -> Result<Bytes, i32> { return this.handle.read(maximum); }
+    pub func readToEnd(self) -> Result<Bytes, i32> { return this.handle.readToEnd(); }
+    pub func writeAll(self, bytes: Bytes) -> Result<usize, i32> { return this.handle.writeAll(bytes); }
+    pub func writeText<T: Text>(self, text: T) -> Result<usize, i32> { return this.handle.writeText(text); }
+    pub func close(self) -> Result<boolean, i32> { return this.handle.close(); }
+    pub func localPort(self) -> Result<u16, i32> { return localPort(this.handle); }
+    // 同时设置接收和发送超时；0 恢复阻塞等待，不限制 connect 的 DNS/连接耗时。
+    pub func setTimeoutMillis(self, millis: u64) -> Result<boolean, i32> { return timeout(this.handle, millis); }
+    pub func shutdownWrite(self) -> Result<boolean, i32> {
+        unsafe {
+            let result = novella_host_shutdown(this.handle.rawFd());
+            if (result < 0) { return err<boolean, i32>((-result) as i32); }
+        }
+        return ok<boolean, i32>(true);
+    }
+}
+
+pub class TcpListener {
+    pri handle: Handle;
+    pri func __init(self, handle: Handle) { this.handle = handle; }
+    // 空 host 监听通配地址；port=0 由系统分配端口，可用 localPort 查询。
+    pub static func bind<H: Text>(host: H, port: u16) -> Result<TcpListener, i32> {
+        let opened = socket(host, port, 0, 1);
+        if (opened.isErr()) { return err<TcpListener, i32>(opened.unwrapErr()); }
+        return ok<TcpListener, i32>(new TcpListener(opened.unwrap()));
+    }
+    pub func localPort(self) -> Result<u16, i32> { return localPort(this.handle); }
+    pub func close(self) -> Result<boolean, i32> { return this.handle.close(); }
+    pub func setTimeoutMillis(self, millis: u64) -> Result<boolean, i32> { return timeout(this.handle, millis); }
+    pub func accept(self) -> Result<TcpStream, i32> {
+        unsafe {
+            let fd = novella_host_accept(this.handle.rawFd());
+            if (fd < 0) { return err<TcpStream, i32>((-fd) as i32); }
+            return ok<TcpStream, i32>(new TcpStream(Handle.fromRaw(fd as i32, 1)));
+        }
+    }
+}
+
+pub struct Datagram {
+    pub bytes: Bytes;
+    pub host: String;
+    pub port: u16;
+}
+
+pub class UdpSocket {
+    pri handle: Handle;
+    pri func __init(self, handle: Handle) { this.handle = handle; }
+    pub static func bind<H: Text>(host: H, port: u16) -> Result<UdpSocket, i32> {
+        let opened = socket(host, port, 1, 1);
+        if (opened.isErr()) { return err<UdpSocket, i32>(opened.unwrapErr()); }
+        return ok<UdpSocket, i32>(new UdpSocket(opened.unwrap()));
+    }
+    pub static func connect<H: Text>(host: H, port: u16) -> Result<UdpSocket, i32> {
+        let opened = socket(host, port, 1, 0);
+        if (opened.isErr()) { return err<UdpSocket, i32>(opened.unwrapErr()); }
+        return ok<UdpSocket, i32>(new UdpSocket(opened.unwrap()));
+    }
+    pub func localPort(self) -> Result<u16, i32> { return localPort(this.handle); }
+    pub func close(self) -> Result<boolean, i32> { return this.handle.close(); }
+    pub func setTimeoutMillis(self, millis: u64) -> Result<boolean, i32> { return timeout(this.handle, millis); }
+    pub func send(self, bytes: Bytes) -> Result<usize, i32> {
+        unsafe {
+            let result = novella_host_write(this.handle.rawFd(), bytes.asPointer(), bytes.length(), 1);
+            if (result < 0) { return err<usize, i32>((-result) as i32); }
+            return ok<usize, i32>(result as usize);
+        }
+    }
+    pub func sendTo<H: Text>(self, bytes: Bytes, host: H, port: u16) -> Result<usize, i32> {
+        let encoded = cText(host);
+        if (encoded.isErr()) { return err<usize, i32>(encoded.unwrapErr()); }
+        let name = encoded.unwrap();
+        let service = cText(String.fromUnsigned(port as u64)).unwrap();
+        unsafe {
+            let result = novella_host_sendto(this.handle.rawFd(), bytes.asPointer(), bytes.length(), name.asPointer(), service.asPointer());
+            if (result < 0) { return err<usize, i32>((-result) as i32); }
+            return ok<usize, i32>(result as usize);
+        }
+    }
+    // 超长消息返回 EMSGSIZE，并消耗该数据报；空数据报与 TCP 的 EOF 含义不同。
+    pub func receive(self, maximum: usize) -> Result<Datagram, i32> {
+        if (maximum > 9223372036854775807) { return err<Datagram, i32>(22); }
+        let bytes = new Bytes();
+        bytes.resize(maximum, 0);
+        let address = new Bytes();
+        address.resize(128, 0);
+        let port: u16 = 0;
+        unsafe {
+            let result = novella_host_recvfrom(this.handle.rawFd(), bytes.asPointer(), maximum, address.asPointer(), address.length(), &port);
+            if (result < 0) { return err<Datagram, i32>((-result) as i32); }
+            bytes.truncate(result as usize);
+            let (valid, host) = String.fromCString(address.asPointer());
+            if (!valid) { return err<Datagram, i32>(84); }
+            return ok<Datagram, i32>(Datagram{bytes: bytes, host: host, port: port});
+        }
+    }
+}

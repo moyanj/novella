@@ -4,6 +4,17 @@
 
 当前基线：`novella compile` 已能将支持的标量程序生成 Linux x86-64 可执行文件；`check`、AST/HIR 导出与目标文件输出独立可用。详细状态见[编译器设计](docs/compiler-design.md)、[语义覆盖矩阵](docs/sema-coverage.md)、[HIR 交接文档](docs/hir-handover.md)和[标准库设计草案](docs/stdlib-design.md)。
 
+2026-11-29 标准库进展：core / alloc / std 按子目录组织；安全静态 UTF-8 字面量、String、
+Option / Result 与泛型容器已可原生执行。宿主层新增文件与目录、真实命令行参数、环境变量、
+DNS / TCP / UDP、子进程启动与双管道捕获、时间与系统随机源；路径与整数解析也已落地。
+当前接口与未覆盖项见 [std/README.md](std/README.md)，不将全部 Rust/Python std 视为已完成。
+
+跨平台进展：Linux/Windows/macOS 的 x86_64/AArch64 六目标已验证 O0/O2 对象生成。
+Linux 文件、网络、时间与随机数已迁到 Novella 直接 syscall；C runtime 只保留必要薄边界。
+Windows/macOS 的参数、环境、当前目录、时钟、睡眠与安全随机源已有实现；Windows x86_64
+基础用例已在隔离 Wine 运行，ARM64 Linux 已在 QEMU 运行。Windows/macOS 的完整文件、
+网络与进程后端仍待移植，macOS 与 Windows ARM64 尚无实际执行验证。
+
 ## M-1: Bugfix
 
 - [x] 函数返回值不进行类型推导：普通有体函数与方法省略返回注解时，按可达返回推导；支持依赖定型，推导环要求显式注解。
@@ -37,9 +48,9 @@
 
 ## M3：基础标准库
 
-- [ ] 实现顶层 `pub const` 的定型、降级和跨模块引用，先交付 `std:math` 的纯函数与公开常量。
-- [ ] 完成字符串和动态数组的布局、所有权、分配、释放和边界规则。String 已迁移为 UTF-16 标准库 class，旧 `string` 由 site 提供类型别名；通用对象 runtime 已实现分配、引用计数和归零析构，class 自动 ARC 与动态数组布局仍待补。
-- [ ] 先交付 `std:string`、基础 `std:convert` 和标准输出/错误输出，再加入文件 I/O。标准库公共声明用 `.nov` 表达，系统层通过已定义的外部 ABI 链接。
+- [ ] 实现顶层 `pub const` 的定型、降级和跨模块引用，先交付 `std:core/math` 的纯函数与公开常量。
+- [ ] 完成字符串和动态数组的布局、所有权、分配、释放和边界规则。普通字面量为安全静态 UTF-8 CStr，String 为 UTF-8 ARC class，旧 `string` 由 site 提供类型别名；Vector 已提供安全泛型接口和 ARC 槽位，内联元素布局仍待补。
+- [ ] 先交付 `std:alloc/string`、基础 `std:convert` 和标准输出/错误输出，再加入文件 I/O。标准库公共声明用 `.nov` 表达，系统层通过已定义的外部 ABI 链接。
 - [ ] 安装包携带标准库声明及对应目标的运行时静态库；编译器和 LSP 采用一致的标准库路径解析规则。
 
 **验收**：从安装后的工具链构建一个多文件程序，程序能从 `std:` 导入、读入数据、计算并输出。回归核对输出字节、空输入、溢出和 I/O 失败；无需引用 Novella 源码树。通过后可发 Alpha。

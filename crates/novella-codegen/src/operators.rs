@@ -58,6 +58,26 @@ impl<'ctx> Body<'ctx, '_> {
                 .into());
         }
         match (from, to) {
+            (HirType::Pointer(_), HirType::Int(_)) => {
+                return Ok(self
+                    .builder
+                    .build_ptr_to_int(
+                        value.into_pointer_value(),
+                        value_type(self.context, self.types, to)?.into_int_type(),
+                        "pointer_address",
+                    )?
+                    .into());
+            }
+            (HirType::Int(_), HirType::Pointer(_)) => {
+                return Ok(self
+                    .builder
+                    .build_int_to_ptr(
+                        value.into_int_value(),
+                        value_type(self.context, self.types, to)?.into_pointer_type(),
+                        "address_pointer",
+                    )?
+                    .into());
+            }
             (HirType::Float(_), HirType::Float(_)) => {
                 return Ok(self
                     .builder
@@ -146,12 +166,50 @@ impl<'ctx> Body<'ctx, '_> {
 
         let unsupported =
             || CodegenError(format!("暂不支持二元运算 {op:?} / {lhs_ty:?} / {rhs_ty:?}"));
+        if let (HirType::Pointer(element), HirType::Int(kind)) = (lhs_ty, rhs_ty)
+            && matches!(op, Add | Sub)
+        {
+            let base = self.operand(lhs, lhs_ty)?.into_pointer_value();
+            let offset = self.operand(rhs, rhs_ty)?.into_int_value();
+            // GEP 按有符号索引扩宽；先按源整数的符号扩宽，避免 u8(255) 被解释为 -1。
+            let offset = self.builder.build_int_cast_sign_flag(
+                offset,
+                self.context.i64_type(),
+                kind.is_signed(),
+                "ptr.index",
+            )?;
+            let offset = if op == Sub {
+                self.builder.build_int_neg(offset, "ptr.neg_offset")?
+            } else {
+                offset
+            };
+            let element = value_type(self.context, self.types, element)?;
+            return Ok(unsafe {
+                self.builder
+                    .build_gep(element, base, &[offset], "ptr.offset")?
+            }
+            .into());
+        }
+        if let (HirType::Int(_), HirType::Pointer(_)) = (lhs_ty, rhs_ty)
+            && op == Add
+        {
+            return self.binary(op, (rhs, rhs_ty), (lhs, lhs_ty));
+        }
         if lhs_ty != rhs_ty {
             return Err(unsupported());
         }
         let lhs = self.operand(lhs, lhs_ty)?;
         let rhs = self.operand(rhs, rhs_ty)?;
         if let (BasicValueEnum::PointerValue(lhs), BasicValueEnum::PointerValue(rhs)) = (lhs, rhs) {
+            if let HirType::Pointer(element) = lhs_ty
+                && op == PtrDiff
+            {
+                let element = value_type(self.context, self.types, element)?;
+                return Ok(self
+                    .builder
+                    .build_ptr_diff(element, lhs, rhs, "ptr.diff")?
+                    .into());
+            }
             let predicate = match op {
                 Eq => EQ,
                 Ne => NE,

@@ -1,0 +1,72 @@
+// 标准流输出的平台边界。共享 io 模块只处理 UTF-8 字节和短写。
+@cfg(target_os = "linux")
+from "std:sys/linux/abi" import novella_host_syscall;
+@cfg(target_os = "linux")
+from "std:sys/linux/numbers" import WRITE;
+
+@cfg(target_os = "macos")
+extern func write(fd: i32, bytes: u8*, length: usize) -> isize;
+@cfg(target_os = "macos")
+extern func __error() -> i32*;
+
+@cfg(target_os = "windows")
+extern func GetStdHandle(number: u32) -> void*;
+@cfg(target_os = "windows")
+extern func WriteFile(handle: void*, bytes: u8*, length: u32, written: u32*, overlapped: void*) -> i32;
+@cfg(target_os = "windows")
+extern func GetConsoleMode(handle: void*, mode: u32*) -> i32;
+@cfg(target_os = "windows")
+extern func WriteConsoleW(handle: void*, text: u16*, length: u32, written: u32*, reserved: void*) -> i32;
+@cfg(target_os = "windows")
+from "std:alloc/bytes" import Bytes;
+@cfg(target_os = "windows")
+from "std:alloc/utf16" import toWideUnits;
+
+@cfg(target_os = "linux")
+pub unsafe func writeBytes(fd: i32, bytes: u8*, length: usize) -> isize {
+    unsafe {
+        let result: i64 = -4;
+        while (result == -4) { result = novella_host_syscall(WRITE, fd as u64, bytes as u64, length as u64, 0, 0, 0); }
+        return result as isize;
+    }
+}
+@cfg(target_os = "macos")
+pub unsafe func writeBytes(fd: i32, bytes: u8*, length: usize) -> isize {
+    unsafe {
+        let result = write(fd, bytes, length);
+        while (result < 0 and *__error() == 4) { result = write(fd, bytes, length); }
+        return result;
+    }
+}
+@cfg(target_os = "windows")
+pub unsafe func writeBytes(fd: i32, bytes: u8*, length: usize) -> isize {
+    if (fd < 0 or fd > 2) { return -1; }
+    let count = length;
+    if (count > 4294967295) { count = 4294967295; }
+    let written: u32 = 0;
+    unsafe {
+        let handle = GetStdHandle((-10 - fd) as u32);
+        let mode: u32 = 0;
+        if (GetConsoleMode(handle, &mode) != 0) {
+            let text = Bytes.fromPointer(bytes, length).toString();
+            if (text.isErr()) { return -1; }
+            let encoded = toWideUnits(text.unwrap());
+            if (encoded.isErr()) { return -1; }
+            let wide = encoded.unwrap();
+            let offset: usize = 0;
+            let pointer = wide.asPointer();
+            while (offset < wide.length()) {
+                let units = wide.length() - offset;
+                if (units > 16384) { units = 16384; }
+                // 大块输出边界不切断代理对，真实控制台不依赖当前 ANSI/OEM 代码页。
+                let last = pointer[offset + units - 1];
+                if (last >= 55296 and last <= 56319) { units -= 1; }
+                if (WriteConsoleW(handle, pointer + offset, units as u32, &written, null) == 0 or written == 0) { return -1; }
+                offset += written as usize;
+            }
+            return length as isize;
+        }
+        if (WriteFile(handle, bytes, count as u32, &written, null) == 0) { return -1; }
+    }
+    return written as isize;
+}

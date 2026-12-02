@@ -4,7 +4,7 @@
 
 **一门面向系统编程的静态类型语言：语法像 TypeScript，内存模型像 Rust，直接编译成原生机器码。**
 
-[设计文档](docs/design.md) · [快速上手](#快速上手) · [路线图](ROADMAP.md) · [语义覆盖](docs/sema-coverage.md) · [性能对比](PERFORMANCE.md)
+[中文手册](docs/handbook/index.md) · [快速上手](docs/handbook/getting-started.md) · [设计文档](docs/design.md) · [路线图](ROADMAP.md) · [语义覆盖](docs/sema-coverage.md) · [性能对比](PERFORMANCE.md)
 
 </div>
 
@@ -203,9 +203,14 @@ if (p == null) { }             // 判空与指针比较是安全操作
 
 ## 快速上手
 
+新的中文手册使用 MkDocs 构建，覆盖教程、语言参考、标准库、工具链和编译器指南。
+在仓库根目录执行 `just docs-serve` 预览，或执行 `just docs-build` 做严格构建；产物位于 `site/`。
+文档依赖由 `uv` 和 `uv.lock` 管理，维护规则见 [文档维护](docs/handbook/writing-docs.md)。
+
 ### 环境要求
 
-- Linux x86-64（当前唯一的原生目标）
+- 编译器开发与完整系统 std 主要在 Linux x86-64 验证；另支持 ARM64 Linux，
+  Windows/macOS 的 x86-64/ARM64 对象生成与部分系统 std，覆盖见 `std/README.md`
 - Rust 稳定工具链（edition 2024）
 - LLVM 23.1（以动态库方式加载，需开发头文件）
 - `clang`（宿主链接驱动）；裸机目标另需 `ld.lld`
@@ -304,7 +309,8 @@ novella/
 
 | 文档 | 内容 |
 |---|---|
-| [docs/design.md](docs/design.md) | **语言视角**的权威设计：语法、类型系统、对象模型、异常、执行模型 |
+| [docs/handbook/index.md](docs/handbook/index.md) | **中文手册**：从教程到语言、标准库和工具链参考 |
+| [docs/design.md](docs/design.md) | **语言视角**的设计记录：语法、类型系统、对象模型、异常、执行模型 |
 | [docs/program-deep-dive.md](docs/program-deep-dive.md) | 编译器总纲：一份源码从词法到 ELF 的完整旅程 |
 | [docs/sema-coverage.md](docs/sema-coverage.md) | 语义规则覆盖矩阵：每条规则当前是已实现 / 部分 / 缺失 |
 | [docs/freestanding.md](docs/freestanding.md) | 裸机与内核目标契约 |
@@ -317,9 +323,10 @@ Novella 仍处于**开发预览之前**的阶段。`check` 通过、能降级到
 
 - ✅ 类型检查、CLI、LSP、增量编译缓存；
 - ✅ 标量与指针、struct 值语义、class 自动 ARC 与弱引用、字符串的标准库实现、外部 FFI 与 C 回调；
-- ✅ 裸机 x86-64 目标与 `@export` 入口；
+- ✅ Linux / Windows / macOS 的 x86_64 与 AArch64 宿主对象生成；另有裸机 x86-64 目标与 `@export` 入口；
+- ✅ Linux 文件、目录、网络、进程、环境、时间与随机源；Windows/macOS 已接通参数、环境、当前目录、时间和安全随机源；
 - 🚧 浮点的完整代码生成，元组、泛型单态化、容器、闭包、异常展开（unwind）、async 状态机；
-- 🚧 标准库仍在建设中，目前提供 `std:string`、`std:math`、`std:mem`、`std:bits`、`std:io`（`print` / `println`）与默认环境 `std:site`；`@no_std` 下可导入 core / alloc 层模块，`@no_alloc` 下只保留 core 层。
+- 🚧 标准库仍在建设中；当前按 `core` / `alloc` / `std` 子目录组织，完整接口和平台覆盖见 [`std/README.md`](std/README.md) 与中文手册。线程、异步 I/O、TLS/HTTP、跨平台完整文件/网络/进程后端仍未完成。
 
 请不要把本文的语言设计草案当作已实现能力的承诺——两者以代码为唯一事实源。
 

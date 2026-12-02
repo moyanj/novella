@@ -471,3 +471,9 @@ pub(super) fn same_string_class(sema: &SemaResult, ty: &HirType) -> bool {
         (Some(TypeView::Class(expected_module, expected_name)), HirType::Class(module, name))
         if expected_module == module && expected_name == name)
 }
+
+pub(super) fn same_cstr_struct(sema: &SemaResult, ty: &HirType) -> bool {
+    matches!((&sema.cstr_type, ty),
+        (Some(TypeView::Struct(expected_module, expected_name)), HirType::Struct(module, name))
+        if expected_module == module && expected_name == name)
+}

@@ -1,0 +1,49 @@
+// Linux 内核 ABI 与 glibc 的必要外部声明；不包含标准库控制流程。
+pub struct Timespec { pub seconds: i64; pub nanos: i64; }
+pub struct Timeval { pub seconds: i64; pub micros: i64; }
+pub struct PollFd { pub fd: i32; pub events: i16; pub returned: i16; }
+pub struct AddressInfo {
+    pub flags: i32;
+    pub family: i32;
+    pub kind: i32;
+    pub protocol: i32;
+    pub length: u32;
+    pub address: u8*;
+    pub canonical: u8*;
+    pub next: AddressInfo*;
+}
+pub struct SocketHeader { pub family: u16; pub port: u16; }
+pub struct StatxHeader {
+    pub mask: u32;
+    pub blockSize: u32;
+    pub attributes: u64;
+    pub links: u32;
+    pub uid: u32;
+    pub gid: u32;
+    pub mode: u16;
+    pub spare: u16;
+    pub inode: u64;
+    pub size: u64;
+}
+pub struct DirEntry {
+    pub inode: u64;
+    pub offset: i64;
+    pub length: u16;
+    pub kind: u8;
+    pub name: u8;
+}
+pub extern func novella_host_syscall(number: u64, first: u64, second: u64, third: u64, fourth: u64, fifth: u64, sixth: u64) -> i64;
+pub extern func __errno_location() -> i32*;
+pub extern func getaddrinfo(host: u8*, service: u8*, hints: AddressInfo*, output: AddressInfo**) -> i32;
+pub extern func freeaddrinfo(addresses: AddressInfo*);
+pub extern func getnameinfo(address: u8*, length: u32, host: u8*, capacity: u32, service: u8*, serviceCapacity: u32, flags: i32) -> i32;
+pub extern func getenv(name: u8*) -> u8*;
+pub extern func setenv(name: u8*, value: u8*, overwrite: i32) -> i32;
+pub extern func unsetenv(name: u8*) -> i32;
+pub extern func posix_spawn_file_actions_init(actions: void*) -> i32;
+pub extern func posix_spawn_file_actions_destroy(actions: void*) -> i32;
+pub extern func posix_spawn_file_actions_addchdir_np(actions: void*, path: u8*) -> i32;
+pub extern func posix_spawn_file_actions_adddup2(actions: void*, fd: i32, target: i32) -> i32;
+pub extern func posix_spawnp(child: i32*, file: u8*, actions: void*, attributes: void*, argv: u8**, environment: u8**) -> i32;
+pub extern func novella_host_actions_size() -> usize;
+pub extern func novella_host_environ() -> u8**;

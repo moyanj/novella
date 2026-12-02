@@ -1,10 +1,12 @@
 # Novella 标准库设计（std）
 
-> 2026-11-28 实现修订：当前标准库按 `modules.toml` 分为 core / alloc / std，包含纯 Novella
-> 内存、位运算、数学、泛型区间算法、UTF-16 `String` 和默认重导出环境 `site`；支持 `@no_std;`
-> 与 `@no_alloc;`。原始区间接口以 `unsafe func` 表达调用契约；全部外部声明集中在 `ffi.nov`，
-> 平台服务用 `@cfg` 裁剪。当前源码与限制见 [std/README.md](../std/README.md)。
-> 下文 UTF-8 struct、字符串专用 runtime、两层划分及预编译库目录属于旧草案，不作为当前实现契约。
+> 2026-11-29 实现修订：当前标准库按 `modules.toml` 分为 core / alloc / std，包含纯 Novella
+> 内存、位运算、数学、泛型区间算法、安全 UTF-8 `CStr`、UTF-8 `String`、Option / Result、泛型容器和默认重导出环境 `site`；支持 `@no_std;`
+> 与 `@no_alloc;`。宿主层已包含文件系统、真实 argc/argv、环境变量、DNS/TCP/UDP、Command/Child、
+> 时钟及系统随机源；path 和 convert 属于 alloc 层。原始区间接口以 `unsafe func` 表达契约；
+> 外部声明按 runtime（sys/ffi）与宿主（sys/host、sys/args）分层，host.c 不进入裸机归档。
+> 当前源码与限制见 [std/README.md](../std/README.md)，不代表下方全部草案已实现。
+> 下文字面量隐式 String、UTF-16 转码、UTF-8 struct、字符串专用 runtime、两层划分及预编译库目录属于旧草案，不作为当前实现契约。
 
 > 版本：**0.2**（2026-11-15）· 状态：**待评审，未实现**
 > v0.2 变更：标准库系统层改为**直接链接预编译目标文件**（§2.1）；`string` **不再是语言内建类型**，
@@ -43,7 +45,7 @@ std/                                        ← 标准库根（同时是 crate �
 
 | 约束 | 依据 | 对标准库的含义 |
 | --- | --- | --- |
-| 模块 = 文件，`std:io` → `std/io.nov` | `design.md` §4.3 | 一个标准库模块就是一个 `.nov` 文件 |
+| 模块 = 文件，`std:io` → `std/io/lib.nov` | `design.md` §4.3 | 一个标准库模块就是一个 `.nov` 文件 |
 | `type` 别名不可跨模块导入 | `design.md` §4.4 | 跨模块共享的 API 一律用 class / struct 表达 |
 | 裸指针访问与不安全函数调用只在 `unsafe` 内 | `design.md` §6 | 安全接口自行校验；原始区间以 `unsafe func` 向调用方公开前提 |
 | struct 无继承，可用魔法方法定义 `==` 等运算符 | `design.md` §4.10、§8 | struct 按值传递 |
@@ -79,7 +81,7 @@ std/                                        ← 标准库根（同时是 crate �
 只按符号名把目标文件交给链接器。**
 
 ```novella
-// std/string.nov 中的系统层声明（示例形状）
+// std/alloc/string.nov 中的系统层声明（示例形状）
 extern func novella_rt_string_from_literal(ptr: u8*, len: usize) -> String;
 ```
 
@@ -110,7 +112,7 @@ extern func novella_rt_string_from_literal(ptr: u8*, len: usize) -> String;
 8. **预编译产物不含 novella 语义**：`.a` 里只能是 C ABI 可见的符号；任何需要类型检查的
    逻辑都必须在 `.nov` 里重写，**不得**为了省事把 API 直接暴露成 extern。
 9. **不带 `.a` 的平台**：`std:io` / `std:sync` 这类必须系统层的模块，在没有对应
-   `<target>` 目录时**整个库不可用**（import 即报错）；纯 novella 模块（`std:math` 的
+   `<target>` 目录时**整个库不可用**（import 即报错）；纯 novella 模块（`std:core/math` 的
    纯函数部分）不受影响——每个模块在 manifest 里显式声明 `requires_rt = true/false`。
 
 ## 3. 分层（防循环依赖）
@@ -118,12 +120,12 @@ extern func novella_rt_string_from_literal(ptr: u8*, len: usize) -> String;
 依赖只允许**向右**：
 
 ```
-std:string ← math / convert ← io   |   collections ← 用户代码
-（`std:string` 是唯一的零依赖类型模块；math/convert 依赖它的格式化）
+std:alloc/string ← math / convert ← io   |   collections ← 用户代码
+（`std:alloc/string` 是唯一的零依赖类型模块；math/convert 依赖它的格式化）
 ```
 
-- `String` 在 `std:string`，被所有其他模块依赖；`std:string` 本身不导入任何 `std:` 模块。
-- `math` / `convert` 相互之间不得互相导入；共享的数值格式化放进 `std:string`
+- `String` 在 `std:alloc/string`，被所有其他模块依赖；`std:alloc/string` 本身不导入任何 `std:` 模块。
+- `math` / `convert` 相互之间不得互相导入；共享的数值格式化放进 `std:alloc/string`
   的 `formatInt` / `formatFloat`（唯一一份实现，f-string 展开也调它）。
 - `collections/*` 允许互相导入（`list` 与 `map` 共享 `iterator`）；同目录内出现强连通
   组件视为设计错误，用 `@:` 依赖图在 CI 中比对。
@@ -133,7 +135,7 @@ std:string ← math / convert ← io   |   collections ← 用户代码
 
 | 类别 | 规约 | 示例 |
 | --- | --- | --- |
-| 模块 | 小写单词，单数名词 | `std:io`、`std:string`、`std:collections/list` |
+| 模块 | 小写单词，单数名词 | `std:io`、`std:alloc/string`、`std:collections/list` |
 | 类型 | 大驼峰 | `String`、`Vector`、`ConvertResult` |
 | 函数 / 方法 | 小写驼峰 | `println`、`push`、`withCapacity` |
 | 常量 | `const` + 大写下划线 | `MAX_I64`、`CHAR_WIDTH` |
@@ -145,7 +147,7 @@ std:string ← math / convert ← io   |   collections ← 用户代码
 
 ## 5. API 草案
 
-### 5.0 `std:string`（核心类型，**非内建**）
+### 5.0 `std:alloc/string`（核心类型，**非内建**）
 
 `string` 不是语言内建类型。以下定义是唯一的字符串类型：
 
@@ -172,7 +174,7 @@ extern func novella_rt_string_byte_at(s: String, index: usize) -> u8;
 - **按值拷贝**：struct 赋值 / 传参复制的是 `data` 指针 + `len`，**不复制缓冲区**。
   这意味着 `a = b` 后两者别名同一块内存；`__destroy` 不可用（struct 无生命周期特殊方法），
   `pri` 字段只有当标准库内部代码能访问。内存所有权与释放策略是 **Q8**，未定之前
-  `std:string` 只能用于"字面量与临时值"场景。
+  `std:alloc/string` 只能用于"字面量与临时值"场景。
 - **`==` 与 `+`**：`design.md` §8.5 规定 struct 不支持 `==`。`String` 需要开列名例外：
   `==` 展开为 `novella_rt_string_eq`，`+` 展开为 `novella_rt_string_concat`，`+=` 同理。
   这是**唯一**允许 struct 使用 `==` / `+` 的类型，例外必须写回 `design.md` §8.5 与
@@ -199,7 +201,7 @@ pub func codePointAt(s: String, index: usize) -> i32?; // 需要泛型可空（Q
 
 不使用第三种以上的任何花招（无 `throws`、无错误传播运算符、无 `Result` 泛型）。
 
-### 5.2 `std:math`
+### 5.2 `std:core/math`
 
 ```novella
 pub const PI: f64 = ...;
@@ -229,7 +231,7 @@ pub func fabs(x: f64) -> f64;
 
 ### 5.3 `std:io`
 
-**已实现部分**（`std/io.nov`，2026-11-22）：只做 stdout，系统边界直接用 libc
+**已实现部分**（`std/io/lib.nov`，2026-11-22）：只做 stdout，系统边界直接用 libc
 `write(2)` / `abort`，编码由 `String.writeUtf8` 承担（`data` 留在定义模块内，
 不走 `pkg` 字段也不需要 `asBytes` 拷贝）：
 
@@ -322,13 +324,13 @@ pub class Vector<T> {
 
 | # | 缺口 | 影响 |
 | --- | --- | --- |
-| G1 | `const` 只能修饰顶层 / class 成员，不能修饰方法 | `std:math` 常量 |
+| G1 | `const` 只能修饰顶层 / class 成员，不能修饰方法 | `std:core/math` 常量 |
 | G2 | 顶层 `pub const` 解析为 `Item::Statement`；sema 已能检查，但 **HIR 对顶层语句一律拒绝** | `PI` / `E` / `CONVERT_OK` 全部不可用 |
 | G3 | 无函数重载 | `toString` 多版本、`Vector` 构造（使用静态工厂） |
 | G4 | `void` 返回类型写法未实测 | 所有 void 函数 |
 | G5 | Sema 已支持 trait 约束，哈希与相等协议待定 | `Map<K: Hashable>` |
 | G6 | Sema 已支持调用实参推导，HIR 单态化待实现 | `Vector<T>` / `Iterator<T>` |
-| G7 | `String` 无特殊方法；`s.length()` 只能写成 `length(s)` | `std:string` 全部为自由函数 |
+| G7 | `String` 无特殊方法；`s.length()` 只能写成 `length(s)` | `std:alloc/string` 全部为自由函数 |
 | G8 | **`string` 关键字去留**：内建 `Ty::String` 删除后，`string` 是保留关键字还是可作普通标识符 | 迁移期所有 `.nov` 源码、`__str` 签名、`Ty::String` 的 15 处引用 |
 
 ### 5.8 不在 v1 范围
@@ -370,9 +372,9 @@ pub class Vector<T> {
 | 阶段 | 内容 | 前置条件 |
 | --- | --- | --- |
 | **S0-1** | codegen 最小实现：消费 `HirItem::ExternFunction` 生成 declaration、按 manifest 直接链接 `.a`、产出可执行文件 | `cargo check`；本阶段唯一验收物是一段 extern 调用能被链接器解析 |
-| **S0-2** | `std/string.nov` 落地 + `std/lib/<target>/libnovella_rt.a` 最小实现（`string_eq` / `concat` / `from_bytes`） | S0-1；Q8 所有权协议先给临时约定 |
+| **S0-2** | `std/alloc/string.nov` 落地 + `std/lib/<target>/libnovella_rt.a` 最小实现（`string_eq` / `concat` / `from_bytes`） | S0-1；Q8 所有权协议先给临时约定 |
 | **S0-3** | `string` 非内建迁移：`Ty::String` → `Ty::Struct(std, "String")`；`__str` 返回类型同步；字面量类型解析改 | S0-2；G8 定案；sema-coverage 补行 |
-| S1 | `std:math` + `const` 的全局降级（G2） | HIR 支持 `Item::Statement` 的 const 声明 |
+| S1 | `std:core/math` + `const` 的全局降级（G2） | HIR 支持 `Item::Statement` 的 const 声明 |
 | S2 | `std:convert` | S0-3、G3/G4 |
 | S3 | `std:io`（stdout/stderr） | S0-1 |
 | S4 | `std:collections/list` | 泛型方法单态化 |
@@ -385,13 +387,13 @@ S0 是硬前置：**先有"直接链接"这条路，标准库才谈得上实现*
 
 | # | 问题 | 影响 | 当前默认（可执行） |
 | --- | --- | --- | --- |
-| Q1 | `String` 的长度/下标按码点还是字节？ | `std:string` 全下标语义 | 字节 + 提供 `charCount` |
+| Q1 | `String` 的长度/下标按码点还是字节？ | `std:alloc/string` 全下标语义 | 字节 + 提供 `charCount` |
 | Q2 | 泛型 `T?` 可空类型是否引入？ | `Map.get` | 暂不引入。迭代结束由 `hasNext()` 表达 |
 | Q3 | 越界/缺失/解析失败的具体哨兵取值 | `Vector`、`Map`、`convert` | `<=0` / `""` / `ConvertResult` |
 | Q4 | `Map` 键哈希/相等协议如何进 `__` 封闭清单 | `Map<K, V>` | 不实现 Map |
 | Q5 | 系统层 I/O 契约（阻塞、错误映射） | `std:io` 文件函数 | 只做 stdout/stderr |
 | Q6 | 函数重载是否引入 | `toString` 命名 | 改名 `toStringInt` 等 |
 | Q7 | `extern` 的链接名重命名指令（`@extern("name")`）/ 链接清单传递方式 | `std` 与用户 extern 共用 | 同名符号，不做重命名 |
-| Q8 | `String` 的内存所有权 / 释放协议 | `std:string` 能否用于长期值 | 临时值 + 字面量，释放由系统层在 scope 退出时进行 |
+| Q8 | `String` 的内存所有权 / 释放协议 | `std:alloc/string` 能否用于长期值 | 临时值 + 字面量，释放由系统层在 scope 退出时进行 |
 | Q9 | 字面量用 `from_bytes` 调用还是编译期常量对 | 性能、常量折叠 | 先调用 |
 | Q10 | `.a` 从哪来（C 源码随仓库 → CI 交叉编译 vs 预置二进制） | S0-1 的工程形态 | C 源码随仓库 + CI 构建 |

@@ -98,6 +98,9 @@ pub(crate) fn constant<'ctx>(
 ) -> Result<BasicValueEnum<'ctx>> {
     let llvm_ty = value_type(context, types, ty)?;
     match (operand, ty) {
+        (HirOperand::StaticString(bytes), HirType::Struct(_, name)) if name == "CStr" => {
+            static_string(context, module, types, ty, bytes)
+        }
         (HirOperand::IntConst(value), HirType::Int(_)) => Ok(llvm_ty
             .into_int_type()
             .const_int(*value as u64, false)
@@ -171,4 +174,47 @@ pub(crate) fn constant<'ctx>(
             "不是可发射的静态常量：{operand:?} / {ty:?}"
         ))),
     }
+}
+
+/// 局部字面量和全局常量共用的只读存储；空串也有非空终止符地址。
+pub(crate) fn static_string<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    types: &Types<'ctx>,
+    ty: &HirType,
+    bytes: &[u8],
+) -> Result<BasicValueEnum<'ctx>> {
+    let fields = match ty {
+        HirType::Struct(owner, name) => types.fields.get(&(*owner, name.clone())),
+        _ => None,
+    }
+    .ok_or_else(|| CodegenError("缺少 CStr 布局".into()))?;
+    if fields.len() != 2
+        || fields[0].ty != HirType::Pointer(Box::new(HirType::Int(novella_hir::IntTy::U8)))
+        || fields[1].ty != HirType::Int(novella_hir::IntTy::Usize)
+    {
+        return Err(CodegenError(
+            "CStr 必须由 u8 数据指针和 usize 长度组成".into(),
+        ));
+    }
+    let elements = bytes
+        .iter()
+        .map(|byte| context.i8_type().const_int(u64::from(*byte), false))
+        .chain(std::iter::once(context.i8_type().const_zero()))
+        .collect::<Vec<_>>();
+    let data = context.i8_type().const_array(&elements);
+    let global = module.add_global(data.get_type(), None, "__novella_literal");
+    global.set_linkage(Linkage::Private);
+    global.set_constant(true);
+    global.set_initializer(&data);
+    Ok(value_type(context, types, ty)?
+        .into_struct_type()
+        .const_named_struct(&[
+            global.as_pointer_value().into(),
+            context
+                .i64_type()
+                .const_int(bytes.len() as u64, false)
+                .into(),
+        ])
+        .into())
 }

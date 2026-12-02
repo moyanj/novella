@@ -7,26 +7,131 @@
 #
 # requires-float = true 会限制整个模块；仅部分接口使用浮点时应在声明上使用 @cfg(target_has_float)。
 
-[module.math]
+[module."core/math"]
 tier = "core"
 
-[module.mem]
+[module."core/cstr"]
 tier = "core"
 
-[module.bits]
+[module."core/utf8"]
 tier = "core"
 
-[module.algorithm]
+[module."core/mem"]
 tier = "core"
 
-[module.ffi]
+[module."core/bits"]
+tier = "core"
+
+[module."core/algorithm"]
+tier = "core"
+
+[module."sys/ffi"]
 tier = "alloc"
 
-[module.string]
+[module."alloc/string"]
 tier = "alloc"
 
-[module.io]
+[module."alloc/option"]
+tier = "alloc"
+
+[module."alloc/result"]
+tier = "alloc"
+
+[module."collections/vector"]
+tier = "alloc"
+
+[module."core/hash"]
+tier = "core"
+
+[module."collections/map"]
+tier = "alloc"
+
+[module."collections/set"]
+tier = "alloc"
+
+[module."collections/deque"]
+tier = "alloc"
+
+[module."collections/heap"]
+tier = "alloc"
+
+[module."alloc/bytes"]
+tier = "alloc"
+
+[module."alloc/utf16"]
+tier = "alloc"
+
+[module."sys/windows/abi"]
+tier = "std"
+
+[module."sys/windows/args"]
+tier = "std"
+
+[module."sys/windows/system"]
+tier = "std"
+
+[module."sys/macos/system"]
+tier = "std"
+
+[module."sys/environment"]
+tier = "std"
+
+[module."io"]
 tier = "std"
 
 [module.site]
 tier = "std"
+
+[module."sys/host"]
+tier = "std"
+
+[module."sys/linux"]
+tier = "std"
+
+[module."sys/linux/abi"]
+tier = "std"
+
+[module."sys/linux/numbers"]
+tier = "std"
+
+[module."sys/linux/process"]
+tier = "std"
+
+[module."sys/args"]
+tier = "std"
+
+[module."sys/text"]
+tier = "std"
+
+[module."sys/console"]
+tier = "std"
+
+[module."io/handle"]
+tier = "std"
+
+[module."io/error"]
+tier = "std"
+
+[module."fs"]
+tier = "std"
+
+[module."env"]
+tier = "std"
+
+[module."net"]
+tier = "std"
+
+[module."process"]
+tier = "std"
+
+[module."time"]
+tier = "std"
+
+[module."random"]
+tier = "std"
+
+[module."path"]
+tier = "alloc"
+
+[module."convert"]
+tier = "alloc"

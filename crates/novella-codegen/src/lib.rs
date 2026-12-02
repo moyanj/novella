@@ -343,7 +343,21 @@ pub fn emit_artifact(program: &HirProgram) -> Result<ObjectArtifact> {
     } else {
         Some(entry(program)?)
     };
-    Target::initialize_x86(&InitializationConfig::default());
+    // 仅使用宿主参数接口时接收 argc/argv，保持裸机和 runtime-none 的入口无宿主依赖。
+    let capture_args = !bare
+        && program
+            .modules
+            .iter()
+            .flat_map(|module| &module.items)
+            .any(|item| {
+                matches!(item, HirItem::ExternFunction(function)
+                if function.link_name.as_deref() == Some("novella_host_args_count"))
+            });
+    match program.spec.arch.as_str() {
+        "x86_64" => Target::initialize_x86(&InitializationConfig::default()),
+        "aarch64" => Target::initialize_aarch64(&InitializationConfig::default()),
+        arch => return Err(CodegenError(format!("不支持原生架构 {arch}"))),
+    }
     let triple = TargetTriple::create(program.target.triple());
     let target = Target::from_triple(&triple).map_err(|error| CodegenError(error.to_string()))?;
     // 目标描述自带的 LLVM 特性串；裸机描述里已包含禁用向量寄存器的全部项。
@@ -363,7 +377,7 @@ pub fn emit_artifact(program: &HirProgram) -> Result<ObjectArtifact> {
                 TargetCodeModel::Kernel => CodeModel::Kernel,
             },
         )
-        .ok_or_else(|| CodegenError("无法创建 x86-64 目标机器".into()))?;
+        .ok_or_else(|| CodegenError(format!("无法创建目标机器 {}", program.spec.triple)))?;
     let context = Context::create();
     let types = Types::build(&context, program)?;
     let module = context.create_module("novella");
@@ -412,7 +426,7 @@ pub fn emit_artifact(program: &HirProgram) -> Result<ObjectArtifact> {
                 }
                 (name.as_str(), Linkage::External)
             } else if entry.is_some_and(|entry| {
-                function.id == entry.id && entry.signature.ret != HirType::Void
+                function.id == entry.id && entry.signature.ret != HirType::Void && !capture_args
             }) {
                 ("main", Linkage::External)
             } else {
@@ -481,9 +495,33 @@ pub fn emit_artifact(program: &HirProgram) -> Result<ObjectArtifact> {
     if let Some(entry) =
         entry.filter(|entry| functions[&entry.id].0.get_name().to_bytes() != b"main")
     {
-        let main = module.add_function("main", context.i32_type().fn_type(&[], false), None);
+        let params = if capture_args {
+            vec![
+                context.i32_type().into(),
+                context.ptr_type(AddressSpace::default()).into(),
+            ]
+        } else {
+            vec![]
+        };
+        let main = module.add_function("main", context.i32_type().fn_type(&params, false), None);
         let builder = context.create_builder();
         builder.position_at_end(context.append_basic_block(main, "entry"));
+        if capture_args {
+            let name = "novella_host_args_init";
+            let signature = context.void_type().fn_type(&params, false);
+            let initialize = match module.get_function(name) {
+                Some(function)
+                    if function.get_type() == signature && function.count_basic_blocks() == 0 =>
+                {
+                    function
+                }
+                Some(_) => return Err(CodegenError("宿主参数初始化符号的定义或 ABI 冲突".into())),
+                None => module.add_function(name, signature, Some(Linkage::External)),
+            };
+            user_externs.insert(name.to_owned());
+            let arguments = main.get_param_iter().map(Into::into).collect::<Vec<_>>();
+            builder.build_call(initialize, &arguments, "")?;
+        }
         let call = builder.build_call(functions[&entry.id].0, &[], "")?;
         let result = call
             .try_as_basic_value()

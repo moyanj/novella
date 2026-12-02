@@ -12,7 +12,7 @@ pub struct AnalysisOptions {
     pub build_spec: novella_target::TargetSpec,
     /// 条件编译配置（含 feature 展开、`--cfg` 注入与 `--check-cfg` 白名单）。
     pub cfg: crate::cfg::CfgOptions,
-    /// std 模块目录；std:io 对应此目录下的 io.nov。
+    /// std 模块目录；std:io 对应此目录下的 io/lib.nov。
     pub std_root: Option<PathBuf>,
     /// 仅检查模块，不要求可执行程序的 main 入口。
     pub module_only: bool,
@@ -247,6 +247,7 @@ pub fn analyze_with_options(
 
     crate::freestanding::validate(&mut sema);
     let string_type = sema.string_type().map(|ty| ty.view());
+    let cstr_type = sema.cstr_type().map(|ty| ty.view());
     let trait_implementations = sema.trait_implementations();
     let types = sema.type_summaries();
     let definitions = sema.definition_index();
@@ -287,6 +288,7 @@ pub fn analyze_with_options(
         no_alloc: sema.no_alloc,
         exports: sema.exports,
         string_type,
+        cstr_type,
         fstrings: sema.fstrings,
         declarations: Default::default(),
         operator_calls: sema.operator_calls,

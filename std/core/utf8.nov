@@ -1,0 +1,57 @@
+// 严格 UTF-8 解码：拒绝过长编码、代理码点、超出 Unicode 上限和截断序列。
+pub struct DecodeResult {
+    pub valid: boolean;
+    pub codepoint: u32;
+    pub width: usize;
+}
+
+// 调用方保证 bytes 指向 length 个可读字节；零长度允许空指针。
+pub unsafe func decode(bytes: u8*, length: usize) -> DecodeResult {
+    let invalid = DecodeResult{valid: false, codepoint: 0, width: 0};
+    if (length == 0) { return invalid; }
+    unsafe {
+        let first = bytes[0];
+        if (first < 0x80) {
+            return DecodeResult{valid: true, codepoint: first as u32, width: 1};
+        }
+        let width: usize = 0;
+        let code: u32 = 0;
+        let minimum: u32 = 0;
+        if (first >= 0xC2 and first <= 0xDF) {
+            width = 2; code = (first & 0x1F) as u32; minimum = 0x80;
+        } else if (first >= 0xE0 and first <= 0xEF) {
+            width = 3; code = (first & 0x0F) as u32; minimum = 0x800;
+        } else if (first >= 0xF0 and first <= 0xF4) {
+            width = 4; code = (first & 0x07) as u32; minimum = 0x10000;
+        } else { return invalid; }
+        if (length < width) { return invalid; }
+        let index: usize = 1;
+        while (index < width) {
+            let next = bytes[index];
+            if ((next & 0xC0) != 0x80) { return invalid; }
+            code = (code << 6) | ((next & 0x3F) as u32);
+            index += 1;
+        }
+        if (code < minimum or code > 0x10FFFF or (code >= 0xD800 and code <= 0xDFFF)) {
+            return invalid;
+        }
+        return DecodeResult{valid: true, codepoint: code, width: width};
+    }
+}
+
+// 返回首个非法字节的偏移；完整合法时返回 length。
+pub unsafe func validPrefix(bytes: u8*, length: usize) -> usize {
+    let offset: usize = 0;
+    unsafe {
+        while (offset < length) {
+            let result = decode(&bytes[offset], length - offset);
+            if (!result.valid) { return offset; }
+            offset += result.width;
+        }
+    }
+    return offset;
+}
+
+pub unsafe func isValid(bytes: u8*, length: usize) -> boolean {
+    unsafe { return validPrefix(bytes, length) == length; }
+}

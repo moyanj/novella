@@ -251,12 +251,12 @@ fn no_std_managed_float_format_needs_no_libc_formatting() {
     std::fs::write(
         &source,
         "@no_std;\n\
-         from \"std:string\" import String;\n\
+         from \"std:alloc/string\" import String;\n\
          func main() -> int {\n\
-             if (String.fromFloat64(0.1) != \"0.10000000000000001\") { return 1; }\n\
-             if (String.fromFloat32(0.1) != \"0.100000001\") { return 2; }\n\
-             if (String.fromFloat64(-0.0) != \"-0\") { return 3; }\n\
-             if (String.fromFloat64(1e-5) != \"1.0000000000000001e-05\") { return 4; }\n\
+             if (String.fromFloat64(0.1) != String.fromLiteral(\"0.10000000000000001\")) { return 1; }\n\
+             if (String.fromFloat32(0.1) != String.fromLiteral(\"0.100000001\")) { return 2; }\n\
+             if (String.fromFloat64(-0.0) != String.fromLiteral(\"-0\")) { return 3; }\n\
+             if (String.fromFloat64(1e-5) != String.fromLiteral(\"1.0000000000000001e-05\")) { return 4; }\n\
              return 0;\n\
          }\n",
     )

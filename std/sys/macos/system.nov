@@ -1,0 +1,102 @@
+// Darwin 使用稳定的 libSystem ABI，避免把易变的私有 syscall 编号固化进 std。
+pub struct Timespec { pub seconds: i64; pub nanos: i64; }
+extern func __error() -> i32*;
+extern func clock_gettime(clock: i32, time: Timespec*) -> i32;
+extern func nanosleep(request: Timespec*, remaining: Timespec*) -> i32;
+extern func getentropy(bytes: u8*, length: usize) -> i32;
+extern func getenv(name: u8*) -> u8*;
+extern func setenv(name: u8*, value: u8*, overwrite: i32) -> i32;
+extern func unsetenv(name: u8*) -> i32;
+extern func getcwd(bytes: u8*, capacity: usize) -> u8*;
+extern func chdir(path: u8*) -> i32;
+extern func unlink(path: u8*) -> i32;
+extern func mkdir(path: u8*, mode: u16) -> i32;
+extern func rmdir(path: u8*) -> i32;
+extern func rename(path: u8*, other: u8*) -> i32;
+
+pub unsafe func lastError() -> i64 {
+    unsafe {
+        let code = *__error();
+        if (code == 35) { return -11; }
+        if (code == 60) { return -110; }
+        if (code == 61) { return -111; }
+        if (code == 84) { return -75; }
+        if (code == 92) { return -84; }
+        if (code >= 35) { return -(262144 + (code as i64)); }
+        return -(code as i64);
+    }
+}
+
+pub unsafe func getEnv(name: u8*) -> u8* { unsafe { return getenv(name); } }
+pub unsafe func setEnv(name: u8*, value: u8*) -> i64 {
+    unsafe {
+        let result: i32 = 0;
+        if (value == null) { result = unsetenv(name); }
+        else { result = setenv(name, value, 1); }
+        if (result < 0) { return lastError(); }
+        return 0;
+    }
+}
+pub unsafe func cwd(bytes: u8*, capacity: usize) -> i64 {
+    unsafe {
+        if (getcwd(bytes, capacity) == null) { return lastError(); }
+        let length: usize = 0;
+        while (length < capacity and bytes[length] != 0) { length += 1; }
+        return length as i64;
+    }
+}
+pub unsafe func path(path: u8*, other: u8*, operation: i32) -> i64 {
+    unsafe {
+        let result: i32 = -1;
+        if (operation == 0) { result = unlink(path); }
+        else if (operation == 1) { result = mkdir(path, 511); }
+        else if (operation == 2) { result = rmdir(path); }
+        else if (operation == 3) { result = rename(path, other); }
+        else if (operation == 4) { result = chdir(path); }
+        else { return -22; }
+        if (result < 0) { return lastError(); }
+        return 0;
+    }
+}
+pub unsafe func clock(monotonic: i32, nanos: u64*) -> i64 {
+    let time = Timespec{seconds: 0, nanos: 0};
+    let clock: i32 = 0;
+    if (monotonic != 0) { clock = 6; }
+    unsafe {
+        if (clock_gettime(clock, &time) < 0) { return lastError(); }
+        if (time.seconds < 0 or time.nanos < 0 or time.nanos >= 1000000000) { return -75; }
+        let seconds = time.seconds as u64;
+        let fraction = time.nanos as u64;
+        if (seconds > 18446744073) { return -75; }
+        let whole = seconds * 1000000000;
+        if (fraction > 18446744073709551615 - whole) { return -75; }
+        *nanos = whole + fraction;
+        return 0;
+    }
+}
+pub unsafe func sleep(millis: u64) -> i64 {
+    let request = Timespec{seconds: (millis / 1000) as i64, nanos: ((millis % 1000) * 1000000) as i64};
+    let remaining = Timespec{seconds: 0, nanos: 0};
+    unsafe {
+        while (nanosleep(&request, &remaining) < 0) {
+            let error = lastError();
+            if (error != -4) { return error; }
+            request = remaining;
+        }
+        return 0;
+    }
+}
+pub unsafe func random(bytes: u8*, length: usize) -> i64 {
+    unsafe {
+        let offset: usize = 0;
+        while (offset < length) {
+            let count = length - offset;
+            if (count > 256) { count = 256; }
+            let result = getentropy(bytes + offset, count);
+            while (result < 0 and lastError() == -4) { result = getentropy(bytes + offset, count); }
+            if (result < 0) { return lastError(); }
+            offset += count;
+        }
+        return 0;
+    }
+}

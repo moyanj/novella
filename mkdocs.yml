@@ -1,0 +1,114 @@
+site_name: Novella
+site_description: Novella 系统编程语言 · 中文手册
+site_author: Novella contributors
+repo_url: https://github.com/moyanj/novella
+repo_name: moyanj/novella
+edit_uri: edit/main/docs/handbook/
+docs_dir: docs/handbook
+site_dir: site
+strict: true
+watch:
+  - docs/overrides
+theme:
+  name: material
+  custom_dir: docs/overrides
+  language: zh
+  font: false
+  logo: assets/mark.svg
+  favicon: assets/mark.svg
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+  palette:
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: 切换至深色
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: 切换至浅色
+plugins:
+  - search:
+      lang: en
+      separator: '[\s\u200b\-]'
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences
+  - pymdownx.inlinehilite
+extra_css:
+  - assets/stylesheets/novella.css
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn
+nav:
+  - 首页: index.md
+  - 教程:
+      - 安装与第一个程序: getting-started.md
+      - 一：处理一组读数: tutorial/readings.md
+      - 二：拆成可复用模块: tutorial/modules.md
+      - 三：值与共享状态: tutorial/objects.md
+      - 四：泛型与行为抽象: tutorial/abstraction.md
+      - 项目与模块: projects.md
+  - 语言参考:
+      - 语法速览: language/basics.md
+      - 词法与字面量: reference/lexical.md
+      - 类型与转换: reference/types.md
+      - 数组与元组: reference/collections.md
+      - 变量与绑定: reference/bindings.md
+      - 表达式与运算符: reference/expressions.md
+      - 控制流: reference/control-flow.md
+      - 函数与回调: reference/functions.md
+      - 对象与成员: reference/objects.md
+      - 模块与可见性: reference/modules.md
+      - 对象与内存: language/memory.md
+      - 泛型与 trait: language/generics.md
+      - unsafe 与外部接口: reference/unsafe.md
+      - 属性与条件编译: reference/attributes.md
+  - 标准库:
+      - 分层与概览: language/stdlib.md
+      - 字符串: library/string.md
+      - 标准输出: library/io.md
+      - 数学: library/math.md
+      - 位运算: library/bits.md
+      - 原始内存: library/mem.md
+      - 区间算法: library/algorithm.md
+      - 外部声明: library/ffi.md
+      - 默认环境: library/site.md
+  - 工具链:
+      - 命令行: tooling/cli.md
+      - 项目配置: tooling/configuration.md
+      - 构建缓存: tooling/cache.md
+      - 目标与裸机: tooling/targets.md
+      - 编辑器: tooling/editor.md
+      - 诊断与排错: tooling/troubleshooting.md
+  - 编译器:
+      - 实现边界: compiler/status.md
+      - 架构与贡献: compiler/contributing.md
+  - 附录:
+      - 从其他语言迁移: appendix/migration.md
+      - 示例索引: appendix/examples.md
+      - 术语表: appendix/glossary.md
+      - 文档维护: writing-docs.md

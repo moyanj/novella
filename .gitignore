@@ -4,6 +4,10 @@
 # mdbook 构建输出
 /docs/book
 
+# MkDocs 文档环境与构建输出
+/.venv
+/site
+
 # VS Code 扩展：依赖与构建产物（esbuild 输出，不纳入版本管理）
 /editors/vscode/node_modules
 /editors/vscode/dist

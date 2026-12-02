@@ -1,0 +1,40 @@
+// 静态 UTF-8 字符串。编译器写入只读数据指针和不含终止零的字节长度。
+// 字段不可公开：安全代码不能伪造长度、改写数据或制造悬垂引用。
+pub trait Text {
+    pub func length(self) -> usize;
+    pub unsafe func unitAt(self, index: usize) -> u8;
+}
+
+pub struct CStr(Text) {
+    pri data: u8*;
+    pri len: usize;
+
+    pub func length(self) -> usize { return this.len; }
+    pub func byteLength(self) -> usize { return this.len; }
+    pub func isEmpty(self) -> boolean { return this.len == 0; }
+
+    // 不包含终止零。越界返回 false，绝不访问越界地址。
+    pub func get(self, index: usize) -> (boolean, u8) {
+        if (index >= this.len) { return (false, 0 as u8); }
+        unsafe { return (true, this.data[index]); }
+    }
+
+    // 调用方保证 index < length()；指向的数据不可写。
+    pub unsafe func unitAt(self, index: usize) -> u8 {
+        unsafe { return this.data[index]; }
+    }
+
+    // 静态生命周期、以零结尾；内嵌零会截断 C API 看到的文本。
+    // 调用方不能通过返回指针写入、释放数据。
+    pub unsafe func asPointer(self) -> u8* { return this.data; }
+
+    pub func equals(self, other: CStr) -> boolean {
+        if (this.len != other.len) { return false; }
+        let index: usize = 0;
+        while (index < this.len) {
+            unsafe { if (this.data[index] != other.data[index]) { return false; } }
+            index += 1;
+        }
+        return true;
+    }
+}
