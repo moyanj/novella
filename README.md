@@ -4,7 +4,7 @@
 
 **一门面向系统编程的静态类型语言：语法像 TypeScript，内存模型像 Rust，直接编译成原生机器码。**
 
-[设计文档](docs/design.md) · [快速上手](#快速上手) · [路线图](ROADMAP.md) · [语义覆盖](docs/sema-coverage.md) · [性能对比](PERFORMANCE.md)
+[中文手册](docs/handbook/index.md) · [快速上手](docs/handbook/getting-started.md) · [设计文档](docs/design.md) · [路线图](ROADMAP.md) · [语义覆盖](docs/sema-coverage.md) · [性能对比](PERFORMANCE.md)
 
 </div>
 
@@ -203,9 +203,14 @@ if (p == null) { }             // 判空与指针比较是安全操作
 
 ## 快速上手
 
+新的中文手册使用 MkDocs 构建，包含语言、标准库、工具链与编译器指南。
+在仓库根目录执行 `just docs-serve`，打开 `http://127.0.0.1:8000`；
+执行 `just docs-build` 进行严格构建，产物位于 `site/`。
+文档环境由 `uv` 和 `uv.lock` 管理，首次运行会安装隔离依赖，详见[文档维护](docs/handbook/writing-docs.md)。
+
 ### 环境要求
 
-- Linux x86-64（当前唯一的原生目标）
+- Linux x86-64 开发环境（原生发射支持 Linux GNU 与裸机 ELF）
 - Rust 稳定工具链（edition 2024）
 - LLVM 23.1（以动态库方式加载，需开发头文件）
 - `clang`（宿主链接驱动）；裸机目标另需 `ld.lld`
