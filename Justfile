@@ -33,17 +33,18 @@ fmt-check:
 doc:
     cargo doc --workspace --no-deps --open
 
-# 构建中文文档站；严格检查导航、链接和锚点
+# 构建文档站；严格检查导航、链接和锚点
 docs-build:
     uv run --locked mkdocs build --strict
 
-# 本地预览中文文档站（http://127.0.0.1:8000）
+# 本地预览文档站（http://127.0.0.1:8000）
 docs-serve:
     uv run --locked mkdocs serve --dev-addr 127.0.0.1:8000
 
 # 旧命令兼容入口
 book: docs-build
 
+# 旧预览命令兼容入口
 book-serve: docs-serve
 
 # 构建语言服务器（release，供编辑器连接）
