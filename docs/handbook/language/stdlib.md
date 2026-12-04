@@ -16,6 +16,8 @@
 `@no_std` 禁止导入 std 层，但 managed runtime 下仍可使用 alloc；`@no_alloc` 隐含
 `@no_std`，只允许 core。没有列入清单的模块按 std 层处理。`std:sys/ffi` 属于 alloc，
 仅声明通用 runtime 的分配、释放和终止入口，不等同于完整 libc 绑定。
+`std:exception` 同样没有对应目录：它是编译器内建的静态异常根，不参与分层清单，
+`@no_std` 下也不可用。规则见[异常与错误传播](../reference/exceptions.md)。
 
 普通入口默认使用 `std:site` 重导出的 `CStr`、`Text`、`String`、`string`、`print` 与
 `println`。显式导入仍可用于限定来源或控制 `@no_std` 环境中的依赖。

@@ -33,7 +33,8 @@ Windows AArch64 与 macOS 目前以对象生成验证为主。链接还需要目
 
 ## 不应当作已落地的能力
 
-- `throw`、`try/catch/finally`、`yield`：前端可表达，不代表 HIR 已支持异常展开或挂起。
+- `throw`、`try/catch/finally`、`yield`：前端可表达，不代表 HIR 已支持异常展开或挂起；
+  类型规则见[异常与错误传播](../reference/exceptions.md)。
 - `async/await`：不作为当前原生执行能力承诺。
 - 捕获局部变量的 lambda：不能用无捕获函数降级的结果推断闭包环境已实现。
 - 联合类型运行时表示：不能把语义类型集合原样交给后端。

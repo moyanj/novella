@@ -75,4 +75,6 @@ func main() -> int {
 
 `try`、`catch`、`finally`、`throw` 与 `yield` 有前端表示，但异常展开和挂起还不能用普通循环
 的实现结果来推断。`with` 当前是作用域绑定，不自动增加资源进入/退出钩子。
-使用这些关键字前先核对[实现边界](../compiler/status.md)。
+异常的类型规则、`catch` 匹配顺序与 `finally` 覆盖规则见
+[异常与错误传播](exceptions.md)；使用这些关键字前先核对
+[实现边界](../compiler/status.md)。

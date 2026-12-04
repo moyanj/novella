@@ -43,7 +43,7 @@ hide:
 | 你现在想做什么 | 阅读入口 |
 | --- | --- |
 | 跟着完整示例学习 | [处理一组读数](tutorial/readings.md) · [拆成模块](tutorial/modules.md) · [值与共享状态](tutorial/objects.md) · [行为抽象](tutorial/abstraction.md) |
-| 确认一条语言规则 | [类型与转换](reference/types.md) · [表达式](reference/expressions.md) · [函数](reference/functions.md) · [unsafe](reference/unsafe.md) |
+| 确认一条语言规则 | [类型与转换](reference/types.md) · [表达式](reference/expressions.md) · [函数](reference/functions.md) · [异常](reference/exceptions.md) · [unsafe](reference/unsafe.md) |
 | 查询标准库接口 | [字符串](library/string.md) · [容器](library/collections.md) · [输出](library/io.md) · [系统](library/system.md) · [数学](library/math.md) · [内存](library/mem.md) · [算法](library/algorithm.md) |
 | 配置或排查项目 | [项目配置](tooling/configuration.md) · [缓存](tooling/cache.md) · [诊断与排错](tooling/troubleshooting.md) |
 | 从已有经验迁移 | [Python / Rust / Go / TypeScript 对照](appendix/migration.md) · [术语表](appendix/glossary.md) |

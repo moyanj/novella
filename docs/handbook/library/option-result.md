@@ -59,8 +59,13 @@ func firstPositive(values: Vector<i32>) -> Option<i32> {
 | `andThen<U>(convert)` | `Result<U, E>` | 串联返回 `Result` 的步骤，首个错误短路 |
 
 标准库的 I/O 模块统一返回 `Result<T, i32>`，错误码在平台边界映射；
-`std:io/error` 给出常用常量的名字。`Result` 没有异常展开或自动传播语法，
-调用方需要显式检查分支，这保证了错误路径在源码中可见。
+`std:io/error` 给出常用常量的名字。`Result` 是可执行的原生错误通道，
+调用方需要显式检查分支，错误路径因此留在源码中。
+
+语言另有 `throw` / `try` / `catch` / `finally` 的非局部异常协议，适合无法就地处理的失败；
+它当前只完成类型检查，原生后端尚未接通，见[异常与错误传播](../reference/exceptions.md)。
+可恢复、需要调用方决策的错误用 `Result`，违反调用前提的编程错误用 `unwrap` 或运行时中止，
+不要用异常代替普通业务分支。
 
 ```text
 from "std:alloc/result" import Result, ok, err;

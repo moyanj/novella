@@ -6,6 +6,8 @@
 标准库身份由配置的 std 根目录及类型声明确定；同名用户 class 不触发字符串特殊降级。
 `docs/stdlib-design.md` 中尚未落地的模块和接口仍是设计草案，以本文件及源码为准。
 面向使用者的接口说明与示例见 `docs/handbook/library/`；本文件描述分层、约束与平台边界。
+`std:exception` 由编译器内建提供，不对应本目录中的文件；`throw` / `try` / `catch` 规则见
+`docs/handbook/reference/exceptions.md`。
 
 ## 目录与导入
 

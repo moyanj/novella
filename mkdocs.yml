@@ -80,6 +80,7 @@ nav:
       - 变量与绑定: reference/bindings.md
       - 表达式与运算符: reference/expressions.md
       - 控制流: reference/control-flow.md
+      - 异常与错误传播: reference/exceptions.md
       - 函数与回调: reference/functions.md
       - 对象与成员: reference/objects.md
       - 模块与可见性: reference/modules.md
